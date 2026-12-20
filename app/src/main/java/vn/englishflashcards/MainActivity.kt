@@ -1,0 +1,342 @@
+package vn.englishflashcards
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.util.AtomicFile
+import android.view.WindowInsets
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+class MainActivity : Activity() {
+    private lateinit var cards: WebView
+    private lateinit var progress: AtomicFile
+    private val progressLock = Any()
+    private val pickerBusy = AtomicBoolean(false)
+    private val exportFile get() = File(cacheDir, "english-flashcards-backup.json")
+
+    private val speechLock = Any()
+    private var speech: TextToSpeech? = null
+    private var speechStatus: Int? = null
+
+    @Suppress("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        progress = AtomicFile(File(filesDir, "toeic-progress-v1.json"))
+        pickerBusy.set(savedInstanceState?.getBoolean("pickerBusy") == true)
+
+        val mainHandler = Handler(Looper.getMainLooper())
+        speech = TextToSpeech(applicationContext) { status ->
+            mainHandler.post {
+                synchronized(speechLock) {
+                    if (speech != null) speechStatus = status
+                }
+            }
+        }
+
+        val assets = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        cards = WebView(this).apply {
+            setBackgroundColor(Color.rgb(241, 245, 249))
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.blockNetworkLoads = true
+            addJavascriptInterface(FlashcardBridge(), "ToeicAndroid")
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                    if (request.isForMainFrame && request.url.toString() == PAGE_URL) {
+                        assets.shouldInterceptRequest(request.url)?.let { return it }
+                    }
+                    return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.isForMainFrame && request.url.toString() == PAGE_URL) return false
+                    if (request.isForMainFrame && request.hasGesture() && request.url.scheme in setOf("http", "https")) {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                        } catch (_: ActivityNotFoundException) {
+                            notifyUser(R.string.no_browser)
+                        }
+                    }
+                    return true
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (url != PAGE_URL) return
+                    view.evaluateJavascript("typeof ToeicFlashcards === 'function' && typeof ReactDOM.createRoot === 'function'") { ready ->
+                        if (ready != "true" && !isFinishing && !isDestroyed) {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle(R.string.load_error_title)
+                                .setMessage(R.string.load_error_message)
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show()
+                        }
+                    }
+                }
+            }
+        }
+
+        val content = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(55, 48, 163))
+            addView(cards)
+        }
+        if (Build.VERSION.SDK_INT >= 35) {
+            content.setOnApplyWindowInsetsListener { view, insets ->
+                val area = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime()
+                )
+                view.setPadding(area.left, area.top, area.right, area.bottom)
+                insets
+            }
+        }
+        setContentView(content)
+        cards.loadUrl(PAGE_URL)
+    }
+
+    private inner class FlashcardBridge {
+        @JavascriptInterface
+        fun load(): String? = synchronized(progressLock) {
+            try {
+                progress.readFully().toString(Charsets.UTF_8)
+            } catch (_: IOException) {
+                null
+            }
+        }
+
+        @JavascriptInterface
+        fun save(json: String): Boolean = synchronized(progressLock) {
+            val output = try {
+                progress.startWrite()
+            } catch (_: IOException) {
+                return@synchronized false
+            }
+            try {
+                output.write(json.toByteArray(Charsets.UTF_8))
+                progress.finishWrite(output)
+                true
+            } catch (_: IOException) {
+                progress.failWrite(output)
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun speak(text: String): String = synchronized(speechLock) {
+            val engine = speech
+            if (speechStatus == null) return@synchronized getString(R.string.speech_starting)
+            if (engine == null || speechStatus != TextToSpeech.SUCCESS) {
+                return@synchronized getString(R.string.speech_failed)
+            }
+            val voices = engine.voices.orEmpty().filter { voice ->
+                voice.locale.language == Locale.ENGLISH.language && !voice.isNetworkConnectionRequired &&
+                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in voice.features.orEmpty()
+            }
+            val voice = voices.firstOrNull { it.locale.country == Locale.US.country } ?: voices.firstOrNull()
+            if (voice == null || engine.setVoice(voice) != TextToSpeech.SUCCESS) {
+                return@synchronized getString(R.string.speech_install)
+            }
+            engine.setSpeechRate(0.9f)
+            if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "english-flashcard") == TextToSpeech.SUCCESS) {
+                ""
+            } else {
+                getString(R.string.speech_failed)
+            }
+        }
+
+        @JavascriptInterface
+        fun stop() {
+            stopSpeaking()
+        }
+
+        @JavascriptInterface
+        fun importProgress() {
+            if (!pickerBusy.compareAndSet(false, true)) return
+            runOnUiThread {
+                openPicker(Intent.ACTION_OPEN_DOCUMENT, IMPORT_REQUEST)
+            }
+        }
+
+        @JavascriptInterface
+        fun exportProgress(json: String) {
+            if (!pickerBusy.compareAndSet(false, true)) return
+            val bytes = json.toByteArray(Charsets.UTF_8)
+            if (bytes.size > MAX_BACKUP_BYTES) {
+                completeOperation(R.string.backup_too_large)
+                return
+            }
+            try {
+                exportFile.writeBytes(bytes)
+            } catch (_: IOException) {
+                completeOperation(R.string.export_failed)
+                return
+            }
+            runOnUiThread {
+                openPicker(Intent.ACTION_CREATE_DOCUMENT, EXPORT_REQUEST)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openPicker(action: String, requestCode: Int) {
+        if (isFinishing || isDestroyed) {
+            completeOperation()
+            return
+        }
+        val intent = Intent(action).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            if (requestCode == EXPORT_REQUEST) {
+                putExtra(Intent.EXTRA_TITLE, "toeic-progress-${System.currentTimeMillis()}.json")
+            }
+        }
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (_: ActivityNotFoundException) {
+            completeOperation(R.string.no_file_picker)
+        }
+    }
+
+    @Deprecated("Android delivers document picker results through this callback.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != IMPORT_REQUEST && requestCode != EXPORT_REQUEST) return
+        val uri = data?.data?.takeIf { resultCode == RESULT_OK && it.scheme == "content" }
+        if (uri == null) {
+            completeOperation()
+        } else if (requestCode == IMPORT_REQUEST) {
+            importBackup(uri)
+        } else {
+            thread(name = "flashcards-export") {
+                val message = try {
+                    val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No output stream")
+                    output.use { stream -> exportFile.inputStream().use { it.copyTo(stream) } }
+                    R.string.export_done
+                } catch (_: IOException) {
+                    R.string.export_failed
+                } catch (_: SecurityException) {
+                    R.string.export_failed
+                }
+                completeOperation(message)
+            }
+        }
+    }
+
+    private fun importBackup(uri: Uri) {
+        thread(name = "flashcards-import") {
+            try {
+                val input = contentResolver.openInputStream(uri) ?: throw IOException("No input stream")
+                val output = ByteArrayOutputStream()
+                input.use {
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = it.read(buffer)
+                        if (count < 0) break
+                        if (output.size() + count > MAX_BACKUP_BYTES) {
+                            completeOperation(R.string.backup_too_large)
+                            return@thread
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                }
+                val argument = JSONObject.quote(output.toByteArray().toString(Charsets.UTF_8).removePrefix("\uFEFF"))
+                    .replace("\u2028", "\\u2028")
+                    .replace("\u2029", "\\u2029")
+                runOnUiThread { deliverBackup(argument) }
+            } catch (_: IOException) {
+                completeOperation(R.string.import_failed)
+            } catch (_: SecurityException) {
+                completeOperation(R.string.import_failed)
+            }
+        }
+    }
+
+    private fun deliverBackup(argument: String, attempts: Int = 25) {
+        if (isFinishing || isDestroyed) {
+            completeOperation()
+            return
+        }
+        cards.evaluateJavascript("typeof window.receiveToeicBackup === 'function'") { ready ->
+            if (isFinishing || isDestroyed) {
+                completeOperation()
+            } else if (ready == "true") {
+                cards.evaluateJavascript("window.receiveToeicBackup($argument)", null)
+                completeOperation()
+            } else if (attempts > 0) {
+                cards.postDelayed({ deliverBackup(argument, attempts - 1) }, 200)
+            } else {
+                completeOperation(R.string.import_failed)
+            }
+        }
+    }
+
+    private fun completeOperation(message: Int? = null) {
+        exportFile.delete()
+        pickerBusy.set(false)
+        if (message != null) runOnUiThread { notifyUser(message) }
+    }
+
+    private fun notifyUser(message: Int) {
+        if (!isFinishing && !isDestroyed) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopSpeaking() {
+        synchronized(speechLock) { speech?.stop() }
+    }
+
+    override fun onPause() {
+        cards.evaluateJavascript("window.dispatchEvent(new Event('toeic-flush'))", null)
+        stopSpeaking()
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("pickerBusy", pickerBusy.get())
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        synchronized(speechLock) {
+            speech?.stop()
+            speech?.shutdown()
+            speech = null
+        }
+        (cards.parent as? FrameLayout)?.removeView(cards)
+        cards.destroy()
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val PAGE_URL = "https://appassets.androidplatform.net/assets/index.html"
+        const val IMPORT_REQUEST = 1
+        const val EXPORT_REQUEST = 2
+        const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+    }
+}

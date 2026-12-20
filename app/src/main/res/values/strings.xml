@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">English Flashcards</string>
+    <string name="no_browser">Không tìm thấy trình duyệt để mở liên kết.</string>
+    <string name="no_file_picker">Không mở được trình chọn tệp.</string>
+    <string name="load_error_title">Không mở được bộ thẻ</string>
+    <string name="load_error_message">Hãy cập nhật Android System WebView hoặc Chrome, sau đó mở lại English Flashcards.</string>
+    <string name="speech_starting">Đang khởi động giọng đọc. Hãy thử lại sau giây lát.</string>
+    <string name="speech_failed">Không phát được giọng đọc. Hãy kiểm tra dịch vụ chuyển văn bản thành giọng nói của Android.</string>
+    <string name="speech_install">Hãy tải giọng đọc tiếng Anh ngoại tuyến trong cài đặt Android.</string>
+    <string name="backup_too_large">Tệp tiến độ vượt quá 8 MB.</string>
+    <string name="import_failed">Không đọc được tệp tiến độ.</string>
+    <string name="export_failed">Không lưu được bản sao tiến độ.</string>
+    <string name="export_done">Đã lưu bản sao tiến độ.</string>
+</resources>
