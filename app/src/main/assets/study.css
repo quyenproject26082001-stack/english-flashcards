@@ -1,0 +1,109 @@
+.study-tools {
+    margin: 0 0 14px;
+    color: #475569;
+    font-size: 13px;
+}
+.study-tools p { margin: 8px 2px 0; }
+.study-modes {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 6px;
+}
+.study-modes button, .study-prompt button {
+    min-height: 44px;
+    padding: 8px 4px;
+    border: 1px solid #c7d2fe;
+    border-radius: 12px;
+    background: white;
+    color: #3730a3;
+    font-weight: 650;
+}
+.study-modes button[aria-pressed=true], .study-prompt button {
+    background: #4338ca;
+    color: white;
+}
+.study-modes button:disabled {
+    color: #64748b;
+    background: #f8fafc;
+    border-color: #e2e8f0;
+}
+.study-prompt {
+    margin: 0 0 16px;
+    overflow-wrap: anywhere;
+}
+.study-prompt strong {
+    display: block;
+    margin: 10px 0;
+    padding: 12px;
+    background: #fff7ed;
+    border-radius: 10px;
+    color: #92400e;
+}
+.study-prompt button {
+    width: 100%;
+    margin: 12px 0;
+}
+.study-ipa {
+    color: #475569;
+    margin: 10px 0;
+    font-size: 16px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+.study-ipa b {
+    font-size: 11px;
+    color: #4338ca;
+    margin-right: 5px;
+}
+.study-notes {
+    background: white;
+    border: 1px solid #e2e8f0;
+    margin-top: 14px;
+    padding: 0 16px;
+    border-radius: 15px;
+    color: #334155;
+    overflow-wrap: anywhere;
+}
+.study-notes[open] { padding-bottom: 16px; }
+.study-notes summary, .study-sources summary {
+    color: #3730a3;
+    font-weight: 650;
+    padding: 14px 0;
+    cursor: pointer;
+}
+.study-notes h2 { font-size: 21px; font-weight: 700; }
+.study-notes h3 {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+    color: #4338ca;
+    font-size: 14px;
+    font-weight: 650;
+}
+.study-notes li { margin: 6px 0; }
+.study-notes small, .study-prompt small {
+    display: block;
+    font-size: 13px;
+    color: #64748b;
+    line-height: 1.5;
+    margin: 4px 0;
+}
+.study-notes button { text-align: left; width: 100%; min-height: 44px; }
+.study-sources p { margin-top: 10px; }
+.study-sources a { text-decoration: underline; }
+.study-sources pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 300px;
+    overflow: auto;
+}
+.study-ipa button {
+    display: block;
+    background: #eef2ff;
+    border-radius: 10px;
+    padding: 8px 12px;
+    margin-top: 6px;
+}
+.study-ipa, .study-ipa button { max-width: 100%; }
+.study-ipa + button { flex-shrink: 0; }
+.card-term { overflow-wrap: anywhere; font-size: clamp(21px, 6.5vw, 30px); }

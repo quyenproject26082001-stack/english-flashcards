@@ -12,4 +12,5 @@
     <string name="import_failed">Không đọc được tệp tiến độ.</string>
     <string name="export_failed">Không lưu được bản sao tiến độ.</string>
     <string name="export_done">Đã lưu bản sao tiến độ.</string>
+    <string name="accent_install">Hãy tải giọng đọc %1$s ngoại tuyến trong cài đặt Android để nghe giọng này.</string>
 </resources>

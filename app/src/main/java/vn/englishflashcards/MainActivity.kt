@@ -71,7 +71,9 @@ class MainActivity : Activity() {
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                    if (request.isForMainFrame && request.url.toString() == PAGE_URL) {
+                    val url = request.url.toString()
+                    val allowed = if (request.isForMainFrame) url == PAGE_URL else url in LOCAL_RESOURCES
+                    if (allowed && request.method == "GET") {
                         assets.shouldInterceptRequest(request.url)?.let { return it }
                     }
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
@@ -91,7 +93,7 @@ class MainActivity : Activity() {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     if (url != PAGE_URL) return
-                    view.evaluateJavascript("typeof ToeicFlashcards === 'function' && typeof ReactDOM.createRoot === 'function'") { ready ->
+                    view.evaluateJavascript("typeof ToeicFlashcards === 'function' && typeof ReactDOM.createRoot === 'function' && typeof BY_ID !== 'undefined'") { ready ->
                         if (ready != "true" && !isFinishing && !isDestroyed) {
                             AlertDialog.Builder(this@MainActivity)
                                 .setTitle(R.string.load_error_title)
@@ -149,7 +151,15 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun speak(text: String): String = synchronized(speechLock) {
+        fun speak(text: String): String = speakEnglish(text, null)
+
+        @JavascriptInterface
+        fun speakAccent(text: String, accent: String): String {
+            val locale = if (accent == "UK") Locale.UK else Locale.US
+            return speakEnglish(text, locale)
+        }
+
+        private fun speakEnglish(text: String, locale: Locale?): String = synchronized(speechLock) {
             val engine = speech
             if (speechStatus == null) return@synchronized getString(R.string.speech_starting)
             if (engine == null || speechStatus != TextToSpeech.SUCCESS) {
@@ -159,7 +169,12 @@ class MainActivity : Activity() {
                 voice.locale.language == Locale.ENGLISH.language && !voice.isNetworkConnectionRequired &&
                     TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in voice.features.orEmpty()
             }
-            val voice = voices.firstOrNull { it.locale.country == Locale.US.country } ?: voices.firstOrNull()
+            val preferred = locale ?: Locale.US
+            val matching = voices.firstOrNull { it.locale.country == preferred.country }
+            if (locale != null && matching == null) {
+                return@synchronized getString(R.string.accent_install, locale.toLanguageTag())
+            }
+            val voice = matching ?: voices.firstOrNull()
             if (voice == null || engine.setVoice(voice) != TextToSpeech.SUCCESS) {
                 return@synchronized getString(R.string.speech_install)
             }
@@ -334,7 +349,11 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        const val PAGE_URL = "https://appassets.androidplatform.net/assets/index.html"
+        const val ASSET_ROOT = "https://appassets.androidplatform.net/assets/"
+        const val PAGE_URL = ASSET_ROOT + "index.html"
+        val LOCAL_RESOURCES = setOf("original.js", "vocabulary.js", "study.js", "app.js", "study.css")
+            .map { ASSET_ROOT + it }
+            .toSet()
         const val IMPORT_REQUEST = 1
         const val EXPORT_REQUEST = 2
         const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
