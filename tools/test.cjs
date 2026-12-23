@@ -1,0 +1,316 @@
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const React = require("react");
+const renderer = require("react-test-renderer");
+(async () => {
+  const { act } = renderer,
+    path = "app/src/main/assets/";
+  const read = (f) => fs.readFileSync(path + f, "utf8");
+  const ids = ["0-0", "0-1", "0-2"];
+  let saved = JSON.stringify({
+    res: { "0-1": "r" },
+    cat: -1,
+    mixed: false,
+    session: { deck: ids, idx: 0, mode: "all", cat: -1 },
+  });
+  let accentUsed = "",
+    root,
+    spoken = "",
+    backup = "",
+    alerts = [],
+    reloaded = 0;
+  const events = {};
+  const mock = {
+    speakAccent: (t, a) => {
+      accentUsed = t + a;
+      return "";
+    },
+    load: () => saved,
+    save: (d) => {
+      saved = d;
+      return true;
+    },
+    exportProgress: (t) => {
+      backup = t;
+    },
+    stop() {},
+    speak: (t) => {
+      spoken = t;
+      return "";
+    },
+  };
+  const window = {
+    ToeicAndroid: mock,
+    alert: (m) => alerts.push(m),
+    confirm: () => true,
+    location: {
+      reload() {
+        reloaded++;
+      },
+    },
+    addEventListener: (e, f) => (events[e] = f),
+    removeEventListener: (e) => delete events[e],
+  };
+  const document = { getElementById: () => ({}), addEventListener() {}, removeEventListener() {} };
+  const context = vm.createContext({
+    window,
+    document,
+    console,
+    React,
+    ReactDOM: {
+      createRoot: () => ({
+        render: (e) => {
+          root = renderer.create(e);
+        },
+      }),
+    },
+    setInterval,
+    clearInterval,
+    setTimeout,
+    clearTimeout,
+  });
+  const run = (s) => vm.runInContext(s, context);
+  const html = read("index.html");
+  assert(html.includes('href="study.css"'));
+  const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(scripts, [
+    "original.js",
+    "vocabulary.js",
+    "alignment.js",
+    "coach.js",
+    "study.js",
+    "app.js",
+  ]);
+  await act(async () => {
+    for (const script of scripts) vm.runInContext(read(script), context, { filename: script });
+  });
+  const cards = run("ALL");
+  assert.equal(cards.length, 25000);
+  assert.equal(new Set(cards.map((c) => c.id)).size, 25000);
+  assert.equal(
+    run("ALL.every(c=>BY_ID[c.id]===c&&CATS[c.cat]&&BATCHES.filter(b=>inCategory(c,b.value)).length===1)"),
+    true,
+  );
+  assert.equal(
+    run("ALL.every(c=>c.m && c.detail?.us && c.detail?.uk && c.ex && c.exVi && c.ex.slice(...c.q))"),
+    true,
+  );
+  const button = (label) => {
+    const b = root.root.findAllByType("button").find((b) => b.children.join("").includes(label));
+    if (!b)
+      throw new Error(
+        "Missing control " +
+          label +
+          " " +
+          root.root
+            .findAllByType("button")
+            .map((b) => b.children.join(""))
+            .join(" "),
+      );
+    return b;
+  };
+  const click = (label) =>
+    act(async () => {
+      await button(label).props.onClick({ stopPropagation() {} });
+    });
+  const flush = () =>
+    act(async () => {
+      events["toeic-flush"]();
+    });
+  await flush();
+  assert.equal(JSON.parse(saved).res["0-1"], "r");
+  assert.equal(JSON.parse(saved).session.deck.length, 3);
+  const ipaButtons = root.root
+    .findAllByType("button")
+    .filter(
+      (b) =>
+        b.children.includes("▶  ") && b.children.some((t) => typeof t === "string" && t.startsWith(" /")),
+    );
+  assert.equal(ipaButtons.length, 2);
+  await act(async () => ipaButtons[0].props.onClick());
+  assert.equal(accentUsed, "employeeUK");
+  await act(async () => ipaButtons[1].props.onClick());
+  assert.equal(accentUsed, "employeeUS");
+  await click("Chưa nhớ");
+  await flush();
+  const again = JSON.parse(saved).schedule["0-0"];
+  assert.equal(again[0], 0);
+  assert(again[1] > Date.now() + 590000);
+  await click("Đã nhớ");
+  await flush();
+  assert.equal(JSON.parse(saved).schedule["0-1"][0], 1);
+  await click("Nghe và gõ");
+  await click("Nghe phát âm");
+  assert.equal(spoken, "employee");
+  const answer = async (word) => {
+    await act(async () =>
+      root.root.findByProps({ id: "quiz-answer" }).props.onChange({ target: { value: word } }),
+    );
+    await act(async () => root.root.findByType("form").props.onSubmit({ preventDefault() {} }));
+    await flush();
+    assert.equal(JSON.parse(saved).session.quizResult.ok, true);
+  };
+  await answer("employee");
+  await click("Việt → Anh");
+  await answer("employee");
+  await click("Kiểm tra từ vựng");
+  await answer("employee");
+  await click("Xuất tiến độ");
+  assert(JSON.parse(backup).progress.schedule["0-0"]);
+  assert(backup.length < 8 * 1024 * 1024);
+  const parsed = run("parseToeicBackup(" + JSON.stringify(backup) + ")");
+  assert.equal(parsed.session.deck.length, 25000);
+  assert.equal(parsed.schedule["0-0"][0], 1);
+  await act(async () => window.receiveToeicBackup(backup));
+  assert.equal(reloaded, 1);
+  assert.equal(alerts.length, 0);
+  assert.equal(run('dueCards({"0-0":[0,10],"0-1":[1,5]},-1,9).join()'), "0-1");
+  assert.equal(run("scheduleAfter([1,500],true,10)[0]"), 1);
+  assert.equal(run("scheduleAfter([1,500],true,501)[0]"), 2);
+  assert.equal(run('Object.keys(readSchedule({bad:[1,0],"0-0":[100,0]})).length'), 0);
+  await act(async () => root.unmount());
+  saved = JSON.stringify({ res: {}, cat: -106, mixed: false, session: null });
+  await act(async () => {
+    root = renderer.create(React.createElement(run("ToeicFlashcards")));
+  });
+  await flush();
+  const advanced = JSON.parse(saved).session;
+  assert(
+    advanced.deck.length > 700 &&
+      advanced.deck.every((id) => run("BY_ID[" + JSON.stringify(id) + "].level") === "C2"),
+  );
+  await click("Nghe và gõ");
+  await click("Nghe phát âm");
+  assert.equal(spoken, run("termOf(BY_ID[" + JSON.stringify(advanced.deck[0]) + "])"));
+  await act(async () => root.unmount());
+  console.log(
+    JSON.stringify({
+      levels: run("Object.fromEntries(Object.keys(levelKeys).map(l=>[l,ALL.filter(c=>c.level===l).length]))"),
+      pairs: cards.filter((c) => c.exampleKind !== "glossary").length,
+      auto: cards.filter((c) => c.detail.auto).length,
+      extras: cards.filter((c) => c.detail.use).length,
+    }),
+  );
+  for (const c of cards.slice(8523)) assert.equal(c.ex.slice(...c.q).toLowerCase(), c.w);
+  const maxBackup = JSON.stringify(
+    {
+      format: "toeic-progress-backup",
+      version: 1,
+      progress: {
+        res: Object.fromEntries(cards.map((c) => [c.id, "r"])),
+        schedule: Object.fromEntries(cards.map((c) => [c.id, [7, Date.now()]])),
+        session: { cat: -1, deck: cards.map((c) => c.id) },
+      },
+    },
+    null,
+    2,
+  );
+  console.log("Backup bytes for 25000 rated cards", Buffer.byteLength(maxBackup));
+  assert(Buffer.byteLength(maxBackup) < 8 * 1024 * 1024);
+  saved = JSON.stringify({ res: { "0-0": "w" }, cat: -1, schedule: { "0-0": [0, 10] } });
+  await act(async () => {
+    root = renderer.create(React.createElement(run("ToeicFlashcards")));
+  });
+  await click("Đến hạn");
+  await flush();
+  assert.deepEqual(JSON.parse(saved).session.deck, ["0-0"]);
+  await click("Đã nhớ");
+  await flush();
+  assert.equal(JSON.parse(saved).schedule["0-0"][0], 1);
+  await act(async () => root.unmount());
+  console.log(
+    "PASS: all 25000 cards, legacy sessions, categories, IPA, review scheduling, three quiz modes, JSON backup and restore.",
+  );
+  const byId = run("BY_ID");
+  for (const c of cards) {
+    assert(c.primaryMeaning && c.displayWord && c.detail.uk.trim() && c.detail.us.trim());
+    assert(c.q[0] >= 0 && c.q[0] < c.q[1] && c.q[1] <= c.ex.length, c.id);
+    if (c.level) assert(/^[ABC][12]$/.test(c.level), c.id);
+    if (["v3", "paired"].includes(c.exampleSource))
+      assert.equal(c.ex.slice(...c.q).toLowerCase(), c.w.split(" (")[0].toLowerCase(), c.id);
+  }
+  const shifted = cards.find((c) => c.level !== "A1" && c.level);
+  assert.equal(
+    run("restoreStudySession(" + JSON.stringify({ cat: -101, deck: [cards.find(c=>c.level==="A1").id, shifted.id], idx: 1 }) + ").idx"),
+    1,
+  );
+  assert.equal(byId["plus:plume"].ex, "A white plume decorated her hat.");
+  assert.equal(byId["plus:mercenary"].ex, "The army hired a mercenary.");
+  assert(byId["plus:verbatim"].ex.includes("verbatim transcript"));
+  assert.equal(run("weak([1,2,1])"), true);
+  assert.equal(run("weak([3,2,3])"), false);
+  assert.equal(run('readScores({log:[{id:"0-0",ok:false},{id:"0-0",ok:true}]})["0-0"].join()'), "1,1,1");
+  assert.equal(
+    run('practicePool("plan",-1,{"0-2":[0,2,0]},{"0-1":[1,1]},{},100).slice(0,2).join()'),
+    "0-1,0-2",
+  );
+  const full = JSON.parse(maxBackup);
+  full.progress.scores = Object.fromEntries(cards.map((c) => [c.id, [10, 12, 3]]));
+  assert(Buffer.byteLength(JSON.stringify(full)) < 8 * 1024 * 1024);
+  saved = JSON.stringify({
+    cat: -1,
+    res: {},
+    log: [
+      { id: "0-2", ok: false, at: 1 },
+      { id: "0-2", ok: false, at: 2 },
+    ],
+  });
+  const mount = () =>
+    act(async () => {
+      root = renderer.create(React.createElement(run("ToeicFlashcards")));
+    });
+  await mount();
+  await click("Hay quên ·");
+  await flush();
+  assert.deepEqual(JSON.parse(saved).session.deck, ["0-2"]);
+  await click("Học đề xuất");
+  await flush();
+  assert.equal(JSON.parse(saved).session.deck.length, 20);
+  await click("Chính tả ·");
+  await click("Nghe câu");
+  assert.equal(spoken, cards[0].ex);
+  await answer(spoken.toLowerCase().replace(".", ""));
+  assert.deepEqual(JSON.parse(saved).scores["0-0"], [1, 0, 1]);
+  await click("TOEIC nâng cao");
+  await flush();
+  const toeic = JSON.parse(saved).session;
+  assert.equal(toeic.cat, -110);
+  assert(toeic.deck.length >= 300 && toeic.deck.every((id) => byId[id].toeic));
+  for (const lvl of ["A1", "A2", "B1", "B2", "C1", "C2"]) {
+    await click(lvl);
+    await flush();
+    const { deck, mode } = JSON.parse(saved).session;
+    assert.equal(mode, "test");
+    assert.equal(new Set(deck).size, 20);
+    assert(deck.every((id) => byId[id].level === lvl && !byId[id].legacyLevel));
+  }
+  const testDeck = JSON.parse(saved).session.deck;
+  for (const [i, id] of testDeck.entries()) {
+    const c = byId[id];
+    if (i === 0) await click("Bỏ qua");
+    else await answer(c.ex.slice(...c.q));
+    if (i === 3) {
+      await flush();
+      await act(async () => root.unmount());
+      await mount();
+      assert.equal(JSON.parse(saved).session.points, 3);
+    }
+    await click("Câu tiếp theo");
+  }
+  await flush();
+  assert.equal(JSON.parse(saved).session.points, 19);
+  assert.equal(JSON.parse(saved).session.idx, 20);
+  await click("Xuất tiến độ");
+  assert.equal(run("parseToeicBackup(" + JSON.stringify(backup) + ").session.points"), 19);
+  assert.deepEqual(JSON.parse(backup).progress.scores["0-2"], [0, 2, 0]);
+  assert(JSON.stringify(root.toJSON()).includes("19 / 20"));
+  await act(async () => root.unmount());
+  console.log(
+    "PASS v3: dictation, adaptive practice, TOEIC, all levels, score after relaunch, backup and data audit",
+  );
+  process.exit(0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

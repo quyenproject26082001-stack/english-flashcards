@@ -18,7 +18,9 @@ function LevelBadge({ card, inverse = false }) {
         ? "Mức CEFR tham khảo của mục từ; từng nghĩa có thể thuộc mức khác."
         : "Mục này chưa có dữ liệu CEFR đối chiếu.",
     },
-    info ? info.label : "Chưa phân mức",
+    info
+      ? info.label + (card.legacyLevel ? " · bộ gốc" : card.ratedPos ? " · " + card.ratedPos : "")
+      : "Chưa phân mức",
   );
 }
 const BY_ID = Object.fromEntries(ALL.map((c) => [c.id, c]));
@@ -172,6 +174,10 @@ const MODE_LABEL = {
   listen: "Nghe và gõ",
   reverse: "Việt → Anh",
   due: "Đến hạn",
+  test: "Kiểm tra trình độ từ vựng",
+  plan: "Học đề xuất",
+  weak: "Hay quên",
+  dictation: "Chính tả",
 };
 const searchText = (s) =>
   String(s || "")
@@ -197,13 +203,38 @@ const validCategory = (c) =>
   (Number.isInteger(c) && c >= 0 && c < CATS.length);
 const restoreStudySession = (saved) => {
   if (!saved || !Array.isArray(saved.deck) || !validCategory(saved.cat)) return null;
-  const mode = ["all", "both", "new", "known", "wrong", "quiz", "listen", "reverse", "due"].includes(
-    saved.mode,
-  )
+  const mode = [
+    "all",
+    "both",
+    "new",
+    "known",
+    "wrong",
+    "quiz",
+    "listen",
+    "reverse",
+    "due",
+    "plan",
+    "weak",
+    "test",
+    "dictation",
+  ].includes(saved.mode)
     ? saved.mode
     : "all";
+  // A CEFR revision must not remove the learner's current card from a v2 session.
+  const migrated =
+    levelNames[saved.cat] &&
+    saved.points === undefined &&
+    saved.deck.some((id) => Object.hasOwn(BY_ID, id) && !matchesCategory(BY_ID[id], saved.cat));
+  const sessionCategory = migrated ? -1 : saved.cat;
   const deck = [
-    ...new Set(saved.deck.filter((id) => Object.hasOwn(BY_ID, id) && matchesCategory(BY_ID[id], saved.cat))),
+    ...new Set(
+      saved.deck.filter(
+        (id) =>
+          Object.hasOwn(BY_ID, id) &&
+          matchesCategory(BY_ID[id], sessionCategory) &&
+          (mode !== "dictation" || BY_ID[id].dictation),
+      ),
+    ),
   ];
   if (!deck.length) return null;
   const originalIndex = Number.isInteger(saved.idx) ? Math.max(0, Math.min(saved.deck.length, saved.idx)) : 0;
@@ -212,9 +243,13 @@ const restoreStudySession = (saved) => {
   return {
     deck,
     idx,
-    cat: saved.cat,
+    cat: sessionCategory,
     mixed: !!saved.mixed,
     mode,
+    points:
+      mode === "test" && Number.isInteger(saved.points)
+        ? Math.max(0, Math.min(saved.points, idx + (saved.quizResult?.ok ? 1 : 0)))
+        : 0,
     quizResult:
       typedModes.has(mode) &&
       currentId === deck[idx] &&
@@ -287,6 +322,7 @@ function parseToeicBackup(text) {
     log,
     recent,
     schedule: readSchedule(d.schedule),
+    scores: readScores(d),
     cat: validCategory(d.cat) ? d.cat : -1,
     mixed: !!d.mixed,
     session: restoreStudySession(d.session),
@@ -301,6 +337,8 @@ function ToeicFlashcards() {
   const [flipped, setFlipped] = useState(false);
   const [res, setRes] = useState({});
   const [schedule, setSchedule] = useState({});
+  const [scores, setScores] = useState({});
+  const [points, setPoints] = useState(0);
   const [log, setLog] = useState([]);
   const [showLog, setShowLog] = useState(false);
   const [recent, setRecent] = useState([]);
@@ -332,6 +370,7 @@ function ToeicFlashcards() {
         if (mix) pool = shuffle(pool);
         setRes(r);
         setSchedule(readSchedule(d.schedule));
+        setScores(readScores(d));
         setLog(Array.isArray(d.log) ? d.log.filter((e) => BY_ID[e.id]) : []);
         setRecent(recentEntries(d.recent || (Array.isArray(d.log) ? d.log : [])));
         const session = restoreStudySession(d.session);
@@ -341,6 +380,7 @@ function ToeicFlashcards() {
           setDeck(session.deck);
           setIdx(session.idx);
           setMode(session.mode);
+          setPoints(session.points);
           setQuizInput(session.quizInput);
           setQuizResult(session.quizResult);
         } else {
@@ -368,16 +408,32 @@ function ToeicFlashcards() {
     latest.current = {
       res,
       schedule,
+      scores,
       log: log.slice(-300),
       recent: recent.slice(-60),
       cat,
       mixed,
-      session: { deck, idx, mode, cat, mixed, quizInput, quizResult },
+      session: { deck, idx, mode, points, cat, mixed, quizInput, quizResult },
     };
     if (!loaded) return;
     const t = setTimeout(flush, 150);
     return () => clearTimeout(t);
-  }, [loaded, res, schedule, log, recent, cat, mixed, deck, idx, mode, quizInput, quizResult]);
+  }, [
+    loaded,
+    res,
+    schedule,
+    scores,
+    points,
+    log,
+    recent,
+    cat,
+    mixed,
+    deck,
+    idx,
+    mode,
+    quizInput,
+    quizResult,
+  ]);
   useEffect(() => {
     const f = () => {
       if (document.visibilityState !== "visible") flush();
@@ -392,16 +448,12 @@ function ToeicFlashcards() {
   const exportProgress = () => {
     if (!loaded || !latest.current) return;
     flush();
-    const text = JSON.stringify(
-      {
-        format: "toeic-progress-backup",
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        progress: latest.current,
-      },
-      null,
-      2,
-    );
+    const text = JSON.stringify({
+      format: "toeic-progress-backup",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      progress: latest.current,
+    });
     if (window.ToeicAndroid) {
       window.ToeicAndroid.exportProgress(text);
       return;
@@ -479,6 +531,8 @@ function ToeicFlashcards() {
     setConfirmReset(false);
     setRes({});
     setSchedule({});
+    setScores({});
+    setPoints(0);
     setLog([]);
     setRecent([]);
     setShowLog(false);
@@ -495,6 +549,10 @@ function ToeicFlashcards() {
     let allR = 0;
     ALL.forEach((c) => {
       catS[c.cat].t++;
+      if (c.toeic) {
+        levelStats[-110].t++;
+        if (res[c.id] === "r") levelStats[-110].r++;
+      }
       const item = levelStats[levelKeys[c.level]];
       if (item) {
         item.t++;
@@ -524,7 +582,13 @@ function ToeicFlashcards() {
   const rightCount = Object.values(res).filter((v) => v === "r").length;
   const done = idx >= deck.length;
   const card = done ? null : BY_ID[deck[idx]];
-  const quizAnswer = card ? (mode === "quiz" ? card.ex.slice(card.q[0], card.q[1]) : termOf(card)) : "";
+  const quizAnswer = !card
+    ? ""
+    : mode === "dictation"
+      ? card.ex
+      : mode === "quiz" || mode === "test"
+        ? card.ex.slice(card.q[0], card.q[1])
+        : termOf(card);
   const currentCardId = card?.id;
   useEffect(() => {
     setAudioMsg("");
@@ -550,8 +614,10 @@ function ToeicFlashcards() {
           : m === "wrong"
             ? res[x.id] === "w"
             : true;
-    let pool =
-      m === "due"
+    setPoints(0);
+    let pool = ["test", "plan", "dictation", "weak"].includes(m)
+      ? practicePool(m, c, scores, schedule, res, Date.now())
+      : m === "due"
         ? dueCards(schedule, c, Date.now())
         : ALL.filter((x) => matchesCategory(x, c) && keep(x)).map((x) => x.id);
     if (mix && m !== "due") pool = shuffle(pool);
@@ -583,6 +649,7 @@ function ToeicFlashcards() {
     setSearchQuery("");
   };
   const go = (d) => {
+    if (d < 0 && mode === "test") return;
     if (d > 0 && typedModes.has(mode) && !quizResult) return;
     stopSpeaking();
     setFlipped(false);
@@ -592,6 +659,8 @@ function ToeicFlashcards() {
   };
   function recordAnswer(ok) {
     const now = Date.now();
+    setScores((s) => ({ ...s, [card.id]: bump(s[card.id], ok) }));
+    if (mode === "test" && ok) setPoints((n) => n + 1);
     setSchedule((s) => ({ ...s, [card.id]: scheduleAfter(s[card.id], ok, now) }));
     setRes((r) => ({ ...r, [card.id]: ok ? "r" : "w" }));
     setLog((l) => [...l.slice(-299), { id: card.id, ok, at: Date.now(), mode, cat }]);
@@ -612,7 +681,11 @@ function ToeicFlashcards() {
         .replace(/[’‘]/g, "'")
         .replace(/\s+/g, " ")
         .toLocaleLowerCase("en-US");
-    const ok = !skip && normalize(quizInput) === normalize(quizAnswer);
+    const compare = (value) =>
+      mode === "dictation"
+        ? normalize(value.replace(/[.,!?]/g, " ").replace(/[’‘']/g, ""))
+        : normalize(value);
+    const ok = !skip && compare(quizInput) === compare(quizAnswer);
     setQuizResult({ ok, skipped: skip });
     recordAnswer(ok);
   };
@@ -651,7 +724,7 @@ function ToeicFlashcards() {
       React.createElement(
         "p",
         { className: "text-xs text-slate-500 mt-1 mb-2" },
-        "25.000 từ và cụm từ · Học theo nhóm, luyện nghe và ôn cách quãng",
+        "3.0 · 25.000 từ và cụm từ · Học ngoại tuyến",
       ),
       React.createElement(
         "div",
@@ -871,7 +944,7 @@ function ToeicFlashcards() {
             React.createElement(
               "button",
               {
-                disabled: mode === "due",
+                disabled: ["due", "test", "plan"].includes(mode),
                 onClick: () => start(mode, cat, !mixed),
                 className: `${btn} ${mixed ? "bg-indigo-600 text-white" : "bg-white border border-slate-300"}`,
               },
@@ -888,7 +961,7 @@ function ToeicFlashcards() {
             cur.t,
             " th\u1EBB",
           ),
-          h(StudyTools, { schedule, category: cat, start, mixed, loaded, mode }),
+          h(StudyTools, { schedule, scores, res, category: cat, start, mixed, loaded, mode }),
           pickerOpen &&
             React.createElement(
               "div",
@@ -978,37 +1051,35 @@ function ToeicFlashcards() {
                       { className: "p-3 text-sm text-slate-500" },
                       "Kh\xF4ng c\xF3 t\u1EEB ph\xF9 h\u1EE3p. Th\u1EED t\u1EEB ng\u1EAFn h\u01A1n ho\u1EB7c t\xECm kh\xF4ng d\u1EA5u.",
                     ),
-                  searchResults
-                    .slice(0, 30)
-                    .map((c) =>
+                  searchResults.slice(0, 30).map((c) =>
+                    React.createElement(
+                      "button",
+                      {
+                        key: c.id,
+                        onClick: () => openCard(c.id, mode),
+                        className: "w-full text-left rounded-xl p-3 hover:bg-indigo-50",
+                      },
                       React.createElement(
-                        "button",
-                        {
-                          key: c.id,
-                          onClick: () => openCard(c.id, mode),
-                          className: "w-full text-left rounded-xl p-3 hover:bg-indigo-50",
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "block text-sm font-semibold" },
-                          c.w,
-                          " ",
-                          React.createElement(LevelBadge, { card: c }),
-                          " ",
-                          React.createElement("span", { className: "text-indigo-500" }, "\u2192"),
-                        ),
-                        React.createElement(
-                          "span",
-                          { className: "block text-xs text-slate-500 truncate" },
-                          c.m,
-                        ),
-                        React.createElement(
-                          "span",
-                          { className: "block text-[11px] text-slate-400 mt-1" },
-                          cleanName(CATS[c.cat]),
-                        ),
+                        "span",
+                        { className: "block text-sm font-semibold" },
+                        c.w,
+                        " ",
+                        React.createElement(LevelBadge, { card: c }),
+                        " ",
+                        React.createElement("span", { className: "text-indigo-500" }, "\u2192"),
+                      ),
+                      React.createElement(
+                        "span",
+                        { className: "block text-xs text-slate-500 truncate" },
+                        c.m,
+                      ),
+                      React.createElement(
+                        "span",
+                        { className: "block text-[11px] text-slate-400 mt-1" },
+                        cleanName(CATS[c.cat]),
                       ),
                     ),
+                  ),
                 ),
             ),
           sheet !== null &&
@@ -1136,13 +1207,19 @@ function ToeicFlashcards() {
               "div",
               { className: "rounded-2xl bg-white p-8 text-center shadow-sm" },
               React.createElement("p", { className: "text-lg font-bold mb-1" }, "H\u1EBFt b\u1ED9 th\u1EBB"),
-              React.createElement(
-                "p",
-                { className: "text-sm text-slate-500 mb-4" },
-                "C\xF2n ",
-                wrongIds.length,
-                " t\u1EEB ch\u01B0a nh\u1EDB.",
-              ),
+              mode === "test"
+                ? h(
+                    "p",
+                    { className: "coach-result" },
+                    nameOf(cat) + " · " + points + " / " + deck.length + " đúng",
+                  )
+                : React.createElement(
+                    "p",
+                    { className: "text-sm text-slate-500 mb-4" },
+                    "C\xF2n ",
+                    wrongIds.length,
+                    " t\u1EEB ch\u01B0a nh\u1EDB.",
+                  ),
               React.createElement(
                 "div",
                 { className: "flex gap-2 justify-center" },
@@ -1152,14 +1229,36 @@ function ToeicFlashcards() {
                     onClick: () => start(mode === "due" ? "all" : mode, cat, mixed),
                     className: `${btn} bg-slate-900 text-white`,
                   },
-                  mode === "due" ? "Học cả nhóm" : "Học lại bộ này",
+                  mode === "due"
+                    ? "Học cả nhóm"
+                    : mode === "test"
+                      ? "Đề mới"
+                      : mode === "plan"
+                        ? "Lượt tiếp theo"
+                        : "Học lại bộ này",
                 ),
-                wrongIds.length > 0 &&
-                  React.createElement(
-                    "button",
-                    { onClick: () => start("wrong", -1, mixed), className: `${btn} bg-rose-600 text-white` },
-                    "\xD4n c\xE2u sai",
-                  ),
+                mode === "test" && points < deck.length
+                  ? h(
+                      "button",
+                      {
+                        className: btn + " bg-rose-600 text-white",
+                        onClick: () => {
+                          start("wrong", cat, false);
+                          setDeck(deck.filter((id) => res[id] === "w"));
+                        },
+                      },
+                      "Ôn câu sai",
+                    )
+                  : mode !== "test" &&
+                      wrongIds.length > 0 &&
+                      React.createElement(
+                        "button",
+                        {
+                          onClick: () => start("wrong", -1, mixed),
+                          className: `${btn} bg-rose-600 text-white`,
+                        },
+                        "\xD4n c\xE2u sai",
+                      ),
               ),
             )
           : typedModes.has(mode)
@@ -1194,7 +1293,10 @@ function ToeicFlashcards() {
                         autoComplete: "off",
                         autoCapitalize: "none",
                         spellCheck: false,
-                        placeholder: "Nh\u1EADp ph\u1EA7n c\xF2n thi\u1EBFu",
+                        placeholder:
+                          mode === "dictation"
+                            ? "Nhập cả câu tiếng Anh"
+                            : "Nh\u1EADp ph\u1EA7n c\xF2n thi\u1EBFu",
                         className:
                           "w-full rounded-xl border border-slate-300 px-4 py-3 text-base outline-none focus:border-amber-500",
                       }),
@@ -1237,6 +1339,10 @@ function ToeicFlashcards() {
                         React.createElement("strong", null, "\u0110\xE1p \xE1n:"),
                         " ",
                         quizAnswer,
+                        mode === "dictation" &&
+                          !quizResult.ok &&
+                          quizInput &&
+                          h("small", { className: "coach-input" }, "Bạn đã gõ · " + quizInput),
                       ),
                       React.createElement(
                         "p",
@@ -1247,7 +1353,8 @@ function ToeicFlashcards() {
                         " \u2014 ",
                         card.m,
                       ),
-                      React.createElement("p", { className: "text-base font-medium mt-3" }, card.ex),
+                      mode !== "dictation" &&
+                        React.createElement("p", { className: "text-base font-medium mt-3" }, card.ex),
                       React.createElement("p", { className: "text-sm text-slate-600 mt-2" }, card.exVi),
                       React.createElement(
                         "button",
@@ -1557,7 +1664,7 @@ function ToeicFlashcards() {
           "button",
           {
             onClick: () => go(-1),
-            disabled: idx === 0,
+            disabled: idx === 0 || mode === "test",
             className: `${btn} flex-1 bg-white border border-slate-300 disabled:opacity-40`,
           },
           "\u2190 L\xF9i",
@@ -1578,6 +1685,7 @@ function ToeicFlashcards() {
           key: card.id,
           card,
           entry: schedule[card.id],
+          score: scores[card.id],
           message: audioMsg,
           onMessage: setAudioMsg,
         }),

@@ -107,3 +107,42 @@
 .study-ipa, .study-ipa button { max-width: 100%; }
 .study-ipa + button { flex-shrink: 0; }
 .card-term { overflow-wrap: anywhere; font-size: clamp(21px, 6.5vw, 30px); }
+
+.coach {
+  margin-top: 10px;
+  color: #334155;
+  background: #fff;
+  border-radius: 14px;
+  border: 1px solid #dbe3f4;
+}
+.coach summary {
+  cursor: pointer;
+  color: #312e81;
+  padding: 13px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.coach summary span {
+  float: right;
+  border-radius: 20px;
+  padding: 2px 8px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 12px;
+}
+.coach h3, .coach p { margin: 0 13px 12px; line-height: 1.55; }
+.coach h3 { font-weight: 700; color: #312e81; }
+.coach-options, .level-options { display: grid; gap: 6px; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 0 10px 12px; }
+.level-options { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.coach button {
+  padding: 6px 3px;
+  min-height: 44px;
+  background: #eef2ff;
+  border-radius: 10px;
+  font-weight: 650;
+  color: #3730a3;
+}
+.coach-options button:first-child, .coach button[aria-pressed=true] { color: white; background: #4338ca; }
+.coach button:disabled { color: #64748b; background: #f1f5f9; }
+.coach-result, .coach-tip { background: #ecfdf5; color: #065f46; border-radius: 12px; margin: 10px 0; padding: 12px; }
+.coach-input { display: block; margin: 8px 0; overflow-wrap: anywhere; }

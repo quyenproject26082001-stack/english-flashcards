@@ -4,8 +4,10 @@ for (const card of ALL) {
   card.detail = detail;
   if (detail.level) card.level = detail.level;
   if (detail.context) Object.assign(card, detail.context);
+  refine(card);
 }
 const levelNames = {
+  "-110": "TOEIC nâng cao · Công sở & giao dịch",
   "-101": "CEFR · A1",
   "-102": "CEFR · A2",
   "-103": "CEFR · B1",
@@ -14,13 +16,16 @@ const levelNames = {
   "-106": "CEFR · C2",
 };
 const levelKeys = Object.fromEntries(
-  Object.entries(levelNames).map(([key, label]) => [label.slice(-2), Number(key)]),
+  Object.entries(levelNames)
+    .filter(([key]) => key !== "-110")
+    .map(([key, label]) => [label.slice(-2), Number(key)]),
 );
 function matchesCategory(card, category) {
+  if (category === -110) return card.toeic;
   return levelNames[category] ? levelKeys[card.level] === category : inCategory(card, category);
 }
 const h = React.createElement;
-const typedModes = new Set(["quiz", "listen", "reverse"]);
+const typedModes = new Set(["quiz", "listen", "reverse", "dictation", "test"]);
 const intervals = [1, 3, 7, 14, 30, 60, 120];
 function readSchedule(raw) {
   const result = Object.create(null);
@@ -60,7 +65,7 @@ function reviewTime(due) {
     minute: "2-digit",
   });
 }
-function StudyTools({ schedule, category, start, mixed, loaded, mode }) {
+function StudyTools({ schedule, category, start, mixed, loaded, mode, scores, res }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const refresh = () => setNow(Date.now());
@@ -103,6 +108,7 @@ function StudyTools({ schedule, category, start, mixed, loaded, mode }) {
       button("listen", "Nghe và gõ"),
       button("reverse", "Việt → Anh"),
     ),
+    h(LearningPanel, { category, start, scores, schedule, res, loaded, mode, now }),
     h(
       "p",
       null,
@@ -118,12 +124,22 @@ function termOf(card) {
   return card.headword || card.w.replace(/ \([^)]+\)$/, "");
 }
 function ExercisePrompt({ card, mode, message, onMessage }) {
-  if (mode === "listen")
+  if (mode === "listen" || mode === "dictation")
     return h(
       "div",
       { className: "study-prompt" },
-      h("p", null, "Nghe và nhập từ hoặc cụm từ tiếng Anh."),
-      h("button", { type: "button", onClick: () => speak(termOf(card), onMessage) }, "▶  Nghe phát âm"),
+      h(
+        "p",
+        null,
+        mode === "dictation"
+          ? "Nghe và gõ cả câu. Có thể bỏ dấu câu và chữ hoa."
+          : "Nghe và nhập từ hoặc cụm từ tiếng Anh.",
+      ),
+      h(
+        "button",
+        { type: "button", onClick: () => speak(mode === "dictation" ? card.ex : termOf(card), onMessage) },
+        mode === "dictation" ? "▶  Nghe câu" : "▶  Nghe phát âm",
+      ),
       message && h("p", { role: "status" }, message),
     );
   if (mode === "reverse")
@@ -156,30 +172,31 @@ function ExercisePrompt({ card, mode, message, onMessage }) {
 function Pronunciation({ card, onMessage }) {
   function row(accent, ipa) {
     const label = h("b", null, accent);
-    const transcription = " /" + ipa + "/";
+    const transcription = " /" + ipa + "/" + (card.detail.auto?.includes(accent) ? " · tự động" : "");
     if (!onMessage || !window.ToeicAndroid?.speakAccent) {
       return h("div", null, label, transcription);
     }
-    return h("button", {
-      type: "button",
-      onClick: () => {
-        try {
-          onMessage(window.ToeicAndroid.speakAccent(termOf(card), accent) || "");
-        } catch {
-          onMessage("Không phát được giọng đọc.");
-        }
+    return h(
+      "button",
+      {
+        type: "button",
+        onClick: () => {
+          try {
+            onMessage(window.ToeicAndroid.speakAccent(termOf(card), accent) || "");
+          } catch {
+            onMessage("Không phát được giọng đọc.");
+          }
+        },
       },
-    }, "▶  ", label, transcription);
+      "▶  ",
+      label,
+      transcription,
+    );
   }
   const { uk, us } = card.detail;
-  return h(
-    "div",
-    { className: "study-ipa" },
-    row("UK", uk),
-    row("US", us),
-  );
+  return h("div", { className: "study-ipa" }, row("UK", uk), row("US", us));
 }
-function CardNotes({ card, entry, onMessage, message }) {
+function CardNotes({ card, entry, score, onMessage, message }) {
   const info = card.detail;
   function list(title, values) {
     if (!values?.length) return null;
@@ -197,11 +214,27 @@ function CardNotes({ card, entry, onMessage, message }) {
   return h(
     "details",
     { className: "study-notes" },
-    h("summary", null, "Tra cứu và lịch ôn"),
+    h("summary", null, "Tra cứu · " + mastery(score, entry)),
+    score && h("p", null, score[0] + " đúng · " + score[1] + " sai · " + score[2] + " đúng liên tiếp"),
+    entry && h("small", null, "Bậc ôn " + entry[0] + " / " + intervals.length),
+    info.tip && h("p", { className: "coach-tip" }, info.tip),
     h("h2", null, card.displayWord),
     h(Pronunciation, { card, onMessage }),
-    info.auto && h("small", null, "Phiên âm tự động · " + info.auto),
+    card.level &&
+      h(
+        "small",
+        null,
+        (card.legacyLevel
+          ? "Mức từ bộ gốc, chưa khớp danh sách đối chiếu"
+          : /^C/.test(card.level)
+            ? "Octanove 1.0"
+            : "CEFR-J 1.5") +
+          " · " +
+          card.level +
+          (card.ratedPos ? " (" + card.ratedPos + ")" : ""),
+      ),
     entry && h("p", null, "Hẹn ôn · " + reviewTime(entry[1])),
+    h("small", null, "Các mục từ điển có thể thuộc nghĩa hoặc từ loại khác với câu đang học."),
     list("Nghĩa khác theo từ điển", info.other),
     list(
       "Từ gần nghĩa theo từng nghĩa",
@@ -222,8 +255,7 @@ function CardNotes({ card, entry, onMessage, message }) {
     ),
     message && h("p", { role: "status" }, message),
     card.exampleKind === "glossary" && h("small", null, "Thẻ này dùng bài ôn nghĩa. Chưa có ví dụ song ngữ."),
-    info.level &&
-      h("small", null, "Mức tham khảo · " + (/^C/.test(info.level) ? "Octanove 1.0" : "CEFR-J 1.5")),
+    card.exampleSource === "v3" && h("small", null, "Ví dụ biên soạn cho bản 3.0"),
   );
 }
 function SourceNotes() {
@@ -234,7 +266,7 @@ function SourceNotes() {
     h(
       "p",
       null,
-      "Bản mở rộng gồm 12.477 từ đơn và 4.000 cụm từ. Dữ liệu được lọc, ghép và chuẩn hóa tự động từ các nguồn bên dưới. Mức tham khảo áp dụng cho từ và từ loại khớp nguồn. Nghĩa cụ thể có thể khác theo câu.",
+      "Bản mở rộng gồm 12.477 từ đơn và 4.000 cụm từ. Dữ liệu được lọc, ghép và chuẩn hóa tự động từ các nguồn bên dưới. Bài 20 câu chỉ dùng thẻ khớp từ và từ loại trong danh sách đối chiếu. Tên nhóm cũ vẫn được giữ để tìm lại bài. Nghĩa cụ thể có thể khác theo câu. Lịch sử từ phiên bản cũ chỉ có tối đa 300 lượt để tính thống kê ban đầu.",
     ),
     h(
       "p",

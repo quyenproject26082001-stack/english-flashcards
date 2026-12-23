@@ -351,7 +351,7 @@ class MainActivity : Activity() {
     private companion object {
         const val ASSET_ROOT = "https://appassets.androidplatform.net/assets/"
         const val PAGE_URL = ASSET_ROOT + "index.html"
-        val LOCAL_RESOURCES = setOf("original.js", "vocabulary.js", "study.js", "app.js", "study.css")
+        val LOCAL_RESOURCES = setOf("original.js", "vocabulary.js", "alignment.js", "coach.js", "study.js", "app.js", "study.css")
             .map { ASSET_ROOT + it }
             .toSet()
         const val IMPORT_REQUEST = 1
