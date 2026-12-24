@@ -323,12 +323,25 @@ function parseToeicBackup(text) {
     recent,
     schedule: readSchedule(d.schedule),
     scores: readScores(d),
+    grammar: Grammar.restore(d.grammar),
     cat: validCategory(d.cat) ? d.cat : -1,
     mixed: !!d.mixed,
     session: restoreStudySession(d.session),
   };
 }
 function ToeicFlashcards() {
+  const [page, setPage] = useState("words");
+  const [lessonId, setLesson] = useState("A1-01");
+  const [grammar, setGrammar] = useState(() => Grammar.restore());
+  const goPage = (tab) => {
+    gmMove();
+    setPage(tab);
+  };
+  const openLesson = (lesson) => {
+    setLesson(lesson.id);
+    setGrammar((g) => ({ ...g, level: lesson.level }));
+    goPage("lesson");
+  };
   const [cat, setCat] = useState(-1);
   const [mixed, setMixed] = useState(false);
   const [mode, setMode] = useState("all");
@@ -371,6 +384,9 @@ function ToeicFlashcards() {
         setRes(r);
         setSchedule(readSchedule(d.schedule));
         setScores(readScores(d));
+        const savedGrammar = Grammar.restore(d.grammar);
+        setGrammar(savedGrammar);
+        if (savedGrammar.active && d.section === "run") setPage("run");
         setLog(Array.isArray(d.log) ? d.log.filter((e) => BY_ID[e.id]) : []);
         setRecent(recentEntries(d.recent || (Array.isArray(d.log) ? d.log : [])));
         const session = restoreStudySession(d.session);
@@ -408,6 +424,8 @@ function ToeicFlashcards() {
     latest.current = {
       res,
       schedule,
+      grammar,
+      section: page,
       scores,
       log: log.slice(-300),
       recent: recent.slice(-60),
@@ -422,6 +440,8 @@ function ToeicFlashcards() {
     loaded,
     res,
     schedule,
+    grammar,
+    page,
     scores,
     points,
     log,
@@ -472,7 +492,7 @@ function ToeicFlashcards() {
         !window.confirm(
           "Nhập bản sao lưu sẽ thay tiến độ hiện tại bằng " +
             Object.keys(data.res).length +
-            " thẻ đã đánh giá. Bạn có muốn tiếp tục?",
+            " thẻ đã đánh giá và thay cả tiến độ ngữ pháp. Bạn có muốn tiếp tục?",
         )
       )
         return;
@@ -532,6 +552,7 @@ function ToeicFlashcards() {
     setRes({});
     setSchedule({});
     setScores({});
+    setGrammar(Grammar.restore());
     setPoints(0);
     setLog([]);
     setRecent([]);
@@ -700,6 +721,7 @@ function ToeicFlashcards() {
   };
   useEffect(() => {
     const h = (e) => {
+      if (page !== "words") return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
@@ -724,7 +746,7 @@ function ToeicFlashcards() {
       React.createElement(
         "p",
         { className: "text-xs text-slate-500 mt-1 mb-2" },
-        "3.0 · 25.000 từ và cụm từ · Học ngoại tuyến",
+        "4.0 · 25.000 thẻ · 400 bài ngữ pháp",
       ),
       React.createElement(
         "div",
@@ -755,319 +777,105 @@ function ToeicFlashcards() {
           "Nh\u1EADp ti\u1EBFn \u0111\u1ED9",
         ),
       ),
-      React.createElement(
-        "button",
-        {
-          onClick: () => setShowLog((v) => !v),
-          className:
-            "w-full mb-3 rounded-xl bg-white border border-slate-200 px-3 py-2 text-left text-sm font-semibold text-slate-700",
-        },
-        "\uD83D\uDD58 ",
-        showLog ? "Ẩn lịch sử vừa học" : `Vừa học · ${recent.length} mục gần đây`,
-        " ",
-        React.createElement("span", { className: "float-right" }, showLog ? "▴" : "▾"),
-      ),
-      showLog &&
-        React.createElement(
-          "section",
-          {
-            "aria-label": "L\u1ECBch s\u1EED v\u1EEBa h\u1ECDc",
-            className: "mb-3 rounded-2xl bg-white border border-slate-200 overflow-hidden",
-          },
-          React.createElement(
-            "div",
-            { className: "flex border-b border-slate-100 p-2 gap-2" },
-            React.createElement(
-              "button",
-              {
-                onClick: () => setHistoryTab("recent"),
-                className: `flex-1 rounded-lg py-2 text-sm font-semibold ${historyTab === "recent" ? "bg-indigo-100 text-indigo-700" : "text-slate-500"}`,
-              },
-              "V\u1EEBa h\u1ECDc",
-            ),
-            React.createElement(
-              "button",
-              {
-                onClick: () => setHistoryTab("answers"),
-                className: `flex-1 rounded-lg py-2 text-sm font-semibold ${historyTab === "answers" ? "bg-indigo-100 text-indigo-700" : "text-slate-500"}`,
-              },
-              "L\u01B0\u1EE3t tr\u1EA3 l\u1EDDi (",
-              log.length,
-              ")",
-            ),
-          ),
-          React.createElement(
-            "p",
-            { className: "px-3 py-2 text-xs text-slate-500" },
-            "M\u1EDBi nh\u1EA5t \u1EDF tr\xEAn \xB7 Ch\u1EA1m m\u1ED9t m\u1EE5c \u0111\u1EC3 h\u1ECDc ti\u1EBFp t\u1EEB th\u1EBB \u0111\xF3.",
-          ),
-          React.createElement(
-            "div",
-            { className: "max-h-72 overflow-y-auto divide-y divide-slate-100" },
-            (historyTab === "recent" ? recent : log).length === 0 &&
-              React.createElement(
-                "p",
-                { className: "p-4 text-sm text-slate-500" },
-                "Ch\u01B0a c\xF3 l\u1ECBch s\u1EED. M\u1EDF m\u1ED9t th\u1EBB \u0111\u1EC3 b\u1EAFt \u0111\u1EA7u.",
-              ),
-            [...(historyTab === "recent" ? recent : log)].reverse().map((e, i) => {
-              const c = BY_ID[e.id];
-              if (!c) return null;
-              const result = historyTab === "answers" ? (e.ok ? "r" : "w") : res[e.id];
-              return React.createElement(
-                "button",
-                {
-                  key: `${e.id}-${i}`,
-                  onClick: () => openCard(e.id, e.mode),
-                  className: "w-full text-left px-3 py-3 flex items-start gap-3 hover:bg-slate-50",
-                },
-                React.createElement(
-                  "span",
-                  {
-                    className:
-                      result === "r"
-                        ? "text-emerald-600"
-                        : result === "w"
-                          ? "text-rose-600"
-                          : "text-slate-400",
-                  },
-                  result === "r" ? "✓" : result === "w" ? "✗" : "◷",
-                ),
-                React.createElement(
-                  "span",
-                  { className: "flex-1 min-w-0" },
-                  React.createElement("span", { className: "block text-sm font-semibold" }, c.w),
-                  React.createElement("span", { className: "block text-xs text-slate-500 truncate" }, c.m),
-                  React.createElement(
-                    "span",
-                    { className: "block text-[11px] text-slate-400 mt-1" },
-                    cleanName(CATS[c.cat]),
-                    " \xB7 ",
-                    historyTime(e.at),
-                  ),
-                ),
-                React.createElement(
-                  "span",
-                  { className: "text-xs text-indigo-600 shrink-0" },
-                  "H\u1ECDc ti\u1EBFp \u2192",
-                ),
-              );
-            }),
-          ),
-        ),
-      (() => {
-        const row = (v, name) => {
-          const s = stat.of(v);
-          const full = s.t > 0 && s.r === s.t;
-          return React.createElement(
-            "button",
-            {
-              key: v,
-              onClick: () => setSheet(v),
-              className: `w-full text-left rounded-xl px-3 py-2.5 mb-1 flex items-center gap-3 ${v === cat ? "bg-indigo-50 ring-1 ring-indigo-200" : "active:bg-slate-100"}`,
-            },
-            React.createElement(
-              "div",
-              { className: "flex-1 min-w-0" },
-              React.createElement("div", { className: "text-sm font-medium truncate" }, name),
-              React.createElement(
-                "div",
-                { className: "h-1 rounded-full bg-slate-100 mt-1.5 overflow-hidden" },
-                React.createElement("div", {
-                  className: `h-full ${full ? "bg-emerald-500" : "bg-indigo-500"}`,
-                  style: { width: `${s.t ? (s.r / s.t) * 100 : 0}%` },
-                }),
-              ),
-            ),
-            React.createElement(
-              "span",
-              {
-                className: `text-sm font-bold tabular-nums shrink-0 ${full ? "text-emerald-600" : "text-slate-700"}`,
-              },
-              s.r,
-              React.createElement("span", { className: "text-slate-400 font-medium" }, "/", s.t),
-            ),
-          );
-        };
-        return React.createElement(
+      loaded && h(EnglishNav, { page, go: goPage }),
+      loaded &&
+        page !== "words" &&
+        h(GrammarView, {
+          page,
+          go: goPage,
+          g: grammar,
+          setG: setGrammar,
+          vocab: rightCount,
+          open: openLesson,
+          lessonId,
+          key: page,
+        }),
+      page === "words" &&
+        h(
           React.Fragment,
           null,
           React.createElement(
-            "div",
-            { className: "flex gap-2 mb-2" },
-            React.createElement(
-              "button",
-              {
-                onClick: () => setPickerOpen((o) => !o),
-                className:
-                  "flex-1 min-w-0 rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2 text-left",
-              },
-              React.createElement(
-                "div",
-                { className: "flex items-center justify-between gap-2" },
-                React.createElement(
-                  "div",
-                  { className: "min-w-0" },
-                  React.createElement(
-                    "div",
-                    { className: "text-[11px] text-slate-400" },
-                    "Ch\u1EE7 \u0111\u1EC1 \xB7 ",
-                    MODE_LABEL[mode],
-                  ),
-                  React.createElement("div", { className: "text-sm font-semibold truncate" }, nameOf(cat)),
-                ),
-                React.createElement(
-                  "div",
-                  { className: "flex items-center gap-2 shrink-0" },
-                  React.createElement(
-                    "span",
-                    { className: "text-sm font-bold tabular-nums" },
-                    cur.r,
-                    React.createElement("span", { className: "text-slate-400 font-medium" }, "/", cur.t),
-                  ),
-                  React.createElement(
-                    "span",
-                    { className: `text-slate-400 transition-transform ${pickerOpen ? "rotate-180" : ""}` },
-                    "\u25BE",
-                  ),
-                ),
-              ),
-              React.createElement(
-                "div",
-                { className: "h-1 rounded-full bg-slate-100 mt-1.5 overflow-hidden" },
-                React.createElement("div", {
-                  className: "h-full bg-emerald-500 transition-all",
-                  style: { width: `${cur.t ? (cur.r / cur.t) * 100 : 0}%` },
-                }),
-              ),
-            ),
-            React.createElement(
-              "button",
-              {
-                disabled: ["due", "test", "plan"].includes(mode),
-                onClick: () => start(mode, cat, !mixed),
-                className: `${btn} ${mixed ? "bg-indigo-600 text-white" : "bg-white border border-slate-300"}`,
-              },
-              "Tr\u1ED9n",
-            ),
-          ),
-          React.createElement(
             "button",
             {
-              onClick: () => start("quiz", cat, mixed),
-              className: `${btn} w-full mb-3 ${mode === "quiz" ? "bg-amber-500 text-white" : "bg-amber-100 text-amber-900"}`,
+              onClick: () => setShowLog((v) => !v),
+              className:
+                "w-full mb-3 rounded-xl bg-white border border-slate-200 px-3 py-2 text-left text-sm font-semibold text-slate-700",
             },
-            "\u270D\uFE0F Ki\u1EC3m tra t\u1EEB v\u1EF1ng \xB7 ",
-            cur.t,
-            " th\u1EBB",
+            "\uD83D\uDD58 ",
+            showLog ? "Ẩn lịch sử vừa học" : `Vừa học · ${recent.length} mục gần đây`,
+            " ",
+            React.createElement("span", { className: "float-right" }, showLog ? "▴" : "▾"),
           ),
-          h(StudyTools, { schedule, scores, res, category: cat, start, mixed, loaded, mode }),
-          pickerOpen &&
+          showLog &&
             React.createElement(
-              "div",
+              "section",
               {
-                className:
-                  "mb-3 rounded-2xl bg-white border border-slate-200 shadow-sm max-h-[55vh] overflow-y-auto p-2",
+                "aria-label": "L\u1ECBch s\u1EED v\u1EEBa h\u1ECDc",
+                className: "mb-3 rounded-2xl bg-white border border-slate-200 overflow-hidden",
               },
               React.createElement(
                 "div",
-                { className: "sticky top-0 z-10 bg-white pb-2" },
+                { className: "flex border-b border-slate-100 p-2 gap-2" },
                 React.createElement(
-                  "label",
-                  { htmlFor: "topic-search", className: "block px-1 mb-1 text-xs text-slate-500" },
-                  "T\xECm ch\u1EE7 \u0111\u1EC1, t\u1EEB ti\u1EBFng Anh ho\u1EB7c ngh\u0129a ti\u1EBFng Vi\u1EC7t",
+                  "button",
+                  {
+                    onClick: () => setHistoryTab("recent"),
+                    className: `flex-1 rounded-lg py-2 text-sm font-semibold ${historyTab === "recent" ? "bg-indigo-100 text-indigo-700" : "text-slate-500"}`,
+                  },
+                  "V\u1EEBa h\u1ECDc",
                 ),
                 React.createElement(
-                  "div",
-                  { className: "flex gap-2" },
-                  React.createElement("input", {
-                    id: "topic-search",
-                    type: "search",
-                    value: searchQuery,
-                    onChange: (e) => setSearchQuery(e.target.value),
-                    placeholder: "V\xED d\u1EE5: cong nghe, B2, promotion\u2026",
-                    className:
-                      "w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-base focus:border-indigo-500 outline-none",
-                  }),
-                  React.createElement(
-                    "button",
-                    {
-                      onClick: () => setSearchQuery(""),
-                      disabled: !searchQuery,
-                      "aria-label": "X\xF3a t\xECm ki\u1EBFm",
-                      className: "px-2 text-slate-500 disabled:opacity-30",
-                    },
-                    "\u2715",
-                  ),
+                  "button",
+                  {
+                    onClick: () => setHistoryTab("answers"),
+                    className: `flex-1 rounded-lg py-2 text-sm font-semibold ${historyTab === "answers" ? "bg-indigo-100 text-indigo-700" : "text-slate-500"}`,
+                  },
+                  "L\u01B0\u1EE3t tr\u1EA3 l\u1EDDi (",
+                  log.length,
+                  ")",
                 ),
               ),
-              !searchText(searchQuery) && row(-1, "Tất cả chủ đề"),
-              Object.entries(levelNames)
-                .filter(([, label]) => matchesSearch(searchText(label), searchQuery))
-                .map(([value, label]) => row(Number(value), label)),
-              BATCHES.map((b) => {
-                const s = stat.of(b.value);
-                const batchMatch = matchesSearch(searchText(b.label), searchQuery);
-                const categoryIds = CATS.slice(b.start, b.end)
-                  .map((_, k) => b.start + k)
-                  .filter(
-                    (ci) =>
-                      !searchText(searchQuery) ||
-                      batchMatch ||
-                      matchesSearch(searchText(CATS[ci]), searchQuery),
-                  );
-                if (!categoryIds.length) return null;
-                return React.createElement(
-                  "div",
-                  { key: b.value },
-                  React.createElement(
-                    "button",
-                    {
-                      onClick: () => setSheet(b.value),
-                      className:
-                        "w-full flex items-center justify-between px-2 pt-3 pb-1 text-left text-[11px] font-bold uppercase tracking-wide text-slate-400",
-                    },
-                    React.createElement("span", null, b.label),
-                    React.createElement("span", { className: "tabular-nums" }, s.r, "/", s.t),
-                  ),
-                  categoryIds.map((ci) => row(ci, cleanName(CATS[ci]))),
-                );
-              }),
-              searchText(searchQuery) &&
-                React.createElement(
-                  "div",
-                  { className: "border-t border-slate-100 mt-2 pt-2" },
+              React.createElement(
+                "p",
+                { className: "px-3 py-2 text-xs text-slate-500" },
+                "M\u1EDBi nh\u1EA5t \u1EDF tr\xEAn \xB7 Ch\u1EA1m m\u1ED9t m\u1EE5c \u0111\u1EC3 h\u1ECDc ti\u1EBFp t\u1EEB th\u1EBB \u0111\xF3.",
+              ),
+              React.createElement(
+                "div",
+                { className: "max-h-72 overflow-y-auto divide-y divide-slate-100" },
+                (historyTab === "recent" ? recent : log).length === 0 &&
                   React.createElement(
                     "p",
-                    { className: "px-2 py-1 text-xs font-semibold text-slate-500" },
-                    "T\u1EEB v\u1EF1ng \xB7 ",
-                    searchResults.length,
-                    " k\u1EBFt qu\u1EA3",
-                    searchResults.length > 30 ? " · hiển thị 30 mục đầu, nhập thêm để thu hẹp" : "",
+                    { className: "p-4 text-sm text-slate-500" },
+                    "Ch\u01B0a c\xF3 l\u1ECBch s\u1EED. M\u1EDF m\u1ED9t th\u1EBB \u0111\u1EC3 b\u1EAFt \u0111\u1EA7u.",
                   ),
-                  searchResults.length === 0 &&
+                [...(historyTab === "recent" ? recent : log)].reverse().map((e, i) => {
+                  const c = BY_ID[e.id];
+                  if (!c) return null;
+                  const result = historyTab === "answers" ? (e.ok ? "r" : "w") : res[e.id];
+                  return React.createElement(
+                    "button",
+                    {
+                      key: `${e.id}-${i}`,
+                      onClick: () => openCard(e.id, e.mode),
+                      className: "w-full text-left px-3 py-3 flex items-start gap-3 hover:bg-slate-50",
+                    },
                     React.createElement(
-                      "p",
-                      { className: "p-3 text-sm text-slate-500" },
-                      "Kh\xF4ng c\xF3 t\u1EEB ph\xF9 h\u1EE3p. Th\u1EED t\u1EEB ng\u1EAFn h\u01A1n ho\u1EB7c t\xECm kh\xF4ng d\u1EA5u.",
-                    ),
-                  searchResults.slice(0, 30).map((c) =>
-                    React.createElement(
-                      "button",
+                      "span",
                       {
-                        key: c.id,
-                        onClick: () => openCard(c.id, mode),
-                        className: "w-full text-left rounded-xl p-3 hover:bg-indigo-50",
+                        className:
+                          result === "r"
+                            ? "text-emerald-600"
+                            : result === "w"
+                              ? "text-rose-600"
+                              : "text-slate-400",
                       },
-                      React.createElement(
-                        "span",
-                        { className: "block text-sm font-semibold" },
-                        c.w,
-                        " ",
-                        React.createElement(LevelBadge, { card: c }),
-                        " ",
-                        React.createElement("span", { className: "text-indigo-500" }, "\u2192"),
-                      ),
+                      result === "r" ? "✓" : result === "w" ? "✗" : "◷",
+                    ),
+                    React.createElement(
+                      "span",
+                      { className: "flex-1 min-w-0" },
+                      React.createElement("span", { className: "block text-sm font-semibold" }, c.w),
                       React.createElement(
                         "span",
                         { className: "block text-xs text-slate-500 truncate" },
@@ -1077,622 +885,897 @@ function ToeicFlashcards() {
                         "span",
                         { className: "block text-[11px] text-slate-400 mt-1" },
                         cleanName(CATS[c.cat]),
+                        " \xB7 ",
+                        historyTime(e.at),
                       ),
                     ),
-                  ),
-                ),
+                    React.createElement(
+                      "span",
+                      { className: "text-xs text-indigo-600 shrink-0" },
+                      "H\u1ECDc ti\u1EBFp \u2192",
+                    ),
+                  );
+                }),
+              ),
             ),
-          sheet !== null &&
-            (() => {
-              const s = stat.of(sheet);
-              const left = s.t - s.r;
-              const opt = (m, label, n, cls) =>
-                React.createElement(
-                  "button",
-                  {
-                    disabled: n === 0,
-                    onClick: () => {
-                      start(m, sheet, m === "both" ? true : mixed);
-                      setSheet(null);
-                      setPickerOpen(false);
-                    },
-                    className: `w-full flex items-center justify-between rounded-2xl px-4 py-3.5 font-semibold disabled:opacity-40 ${cls}`,
-                  },
-                  React.createElement("span", null, label),
-                  React.createElement(
-                    "span",
-                    { className: "tabular-nums text-sm opacity-80" },
-                    n,
-                    " t\u1EEB",
-                  ),
-                );
+          (() => {
+            const row = (v, name) => {
+              const s = stat.of(v);
+              const full = s.t > 0 && s.r === s.t;
               return React.createElement(
-                "div",
+                "button",
                 {
-                  className: "fixed inset-0 z-50 flex items-end justify-center bg-black/40",
-                  onClick: () => setSheet(null),
+                  key: v,
+                  onClick: () => setSheet(v),
+                  className: `w-full text-left rounded-xl px-3 py-2.5 mb-1 flex items-center gap-3 ${v === cat ? "bg-indigo-50 ring-1 ring-indigo-200" : "active:bg-slate-100"}`,
                 },
                 React.createElement(
                   "div",
-                  {
-                    onClick: (e) => e.stopPropagation(),
-                    className: "w-full max-w-md rounded-t-3xl bg-white p-5",
-                    style: {
-                      maxHeight: "90vh",
-                      overflowY: "auto",
-                      paddingBottom: "calc(1.25rem + env(safe-area-inset-bottom, 0px))",
-                    },
-                  },
-                  React.createElement("div", {
-                    className: "mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200",
-                  }),
-                  React.createElement("div", { className: "font-bold text-lg leading-snug" }, nameOf(sheet)),
+                  { className: "flex-1 min-w-0" },
+                  React.createElement("div", { className: "text-sm font-medium truncate" }, name),
                   React.createElement(
                     "div",
-                    { className: "text-sm mb-4" },
-                    React.createElement(
-                      "span",
-                      { className: "text-emerald-600 font-semibold" },
-                      s.r,
-                      " \u0111\xE3 nh\u1EDB",
-                    ),
-                    React.createElement("span", { className: "text-slate-400" }, " \xB7 "),
-                    React.createElement(
-                      "span",
-                      { className: "text-rose-600 font-semibold" },
-                      left,
-                      " ch\u01B0a nh\u1EDB",
-                    ),
-                  ),
-                  React.createElement(
-                    "div",
-                    { className: "flex flex-col gap-2" },
-                    opt("new", "Học từ chưa nhớ", left, "bg-rose-100 text-rose-700"),
-                    opt("known", "Ôn từ đã nhớ", s.r, "bg-emerald-100 text-emerald-700"),
-                    opt("both", "Trộn cả hai", s.t, "bg-indigo-600 text-white"),
-                    opt("quiz", "Kiểm tra từ vựng", s.t, "bg-amber-100 text-amber-900"),
-                  ),
-                  React.createElement(
-                    "button",
-                    { onClick: () => setSheet(null), className: "mt-3 w-full py-2 text-sm text-slate-500" },
-                    "\u0110\xF3ng",
+                    { className: "h-1 rounded-full bg-slate-100 mt-1.5 overflow-hidden" },
+                    React.createElement("div", {
+                      className: `h-full ${full ? "bg-emerald-500" : "bg-indigo-500"}`,
+                      style: { width: `${s.t ? (s.r / s.t) * 100 : 0}%` },
+                    }),
                   ),
                 ),
+                React.createElement(
+                  "span",
+                  {
+                    className: `text-sm font-bold tabular-nums shrink-0 ${full ? "text-emerald-600" : "text-slate-700"}`,
+                  },
+                  s.r,
+                  React.createElement("span", { className: "text-slate-400 font-medium" }, "/", s.t),
+                ),
               );
-            })(),
-        );
-      })(),
-      React.createElement(
-        "div",
-        { className: "h-1.5 rounded-full bg-slate-200 mb-1 overflow-hidden" },
-        React.createElement("div", {
-          className: "h-full bg-indigo-600 transition-all",
-          style: { width: `${pct}%` },
-        }),
-      ),
-      React.createElement(
-        "div",
-        { className: "flex justify-between text-xs text-slate-500 mb-3" },
-        React.createElement("span", null, Math.min(idx + 1, deck.length), " / ", deck.length),
-        React.createElement(
-          "span",
-          null,
-          React.createElement(
-            "span",
-            { className: "text-emerald-600 font-semibold" },
-            rightCount,
-            " \u0111\xFAng",
-          ),
-          " · ",
-          React.createElement("span", { className: "text-rose-600 font-semibold" }, wrongIds.length, " sai"),
-        ),
-      ),
-      deck.length === 0
-        ? React.createElement(
-            "div",
-            { className: "rounded-2xl bg-white p-8 text-center shadow-sm" },
-            React.createElement(
-              "p",
-              { className: "font-semibold mb-1" },
-              "Kh\xF4ng c\xF3 th\u1EBB n\xE0o trong l\u1EF1a ch\u1ECDn n\xE0y",
-            ),
-            React.createElement(
-              "p",
-              { className: "text-sm text-slate-500" },
-              "H\xE3y ch\u1ECDn ch\u1EE7 \u0111\u1EC1 ho\u1EB7c ch\u1EBF \u0111\u1ED9 kh\xE1c.",
-            ),
-          )
-        : done
-          ? React.createElement(
-              "div",
-              { className: "rounded-2xl bg-white p-8 text-center shadow-sm" },
-              React.createElement("p", { className: "text-lg font-bold mb-1" }, "H\u1EBFt b\u1ED9 th\u1EBB"),
-              mode === "test"
-                ? h(
-                    "p",
-                    { className: "coach-result" },
-                    nameOf(cat) + " · " + points + " / " + deck.length + " đúng",
-                  )
-                : React.createElement(
-                    "p",
-                    { className: "text-sm text-slate-500 mb-4" },
-                    "C\xF2n ",
-                    wrongIds.length,
-                    " t\u1EEB ch\u01B0a nh\u1EDB.",
-                  ),
+            };
+            return React.createElement(
+              React.Fragment,
+              null,
               React.createElement(
                 "div",
-                { className: "flex gap-2 justify-center" },
+                { className: "flex gap-2 mb-2" },
                 React.createElement(
                   "button",
                   {
-                    onClick: () => start(mode === "due" ? "all" : mode, cat, mixed),
-                    className: `${btn} bg-slate-900 text-white`,
-                  },
-                  mode === "due"
-                    ? "Học cả nhóm"
-                    : mode === "test"
-                      ? "Đề mới"
-                      : mode === "plan"
-                        ? "Lượt tiếp theo"
-                        : "Học lại bộ này",
-                ),
-                mode === "test" && points < deck.length
-                  ? h(
-                      "button",
-                      {
-                        className: btn + " bg-rose-600 text-white",
-                        onClick: () => {
-                          start("wrong", cat, false);
-                          setDeck(deck.filter((id) => res[id] === "w"));
-                        },
-                      },
-                      "Ôn câu sai",
-                    )
-                  : mode !== "test" &&
-                      wrongIds.length > 0 &&
-                      React.createElement(
-                        "button",
-                        {
-                          onClick: () => start("wrong", -1, mixed),
-                          className: `${btn} bg-rose-600 text-white`,
-                        },
-                        "\xD4n c\xE2u sai",
-                      ),
-              ),
-            )
-          : typedModes.has(mode)
-            ? React.createElement(
-                "div",
-                { className: "rounded-2xl bg-white shadow-md p-5" },
-                React.createElement(
-                  "div",
-                  { className: "flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-4" },
-                  React.createElement("span", null, CATS[card.cat]),
-                  React.createElement(LevelBadge, { card: card }),
-                ),
-                h(ExercisePrompt, { card, mode, message: audioMsg, onMessage: setAudioMsg }),
-                !quizResult
-                  ? React.createElement(
-                      "form",
-                      {
-                        onSubmit: (e) => {
-                          e.preventDefault();
-                          revealQuiz();
-                        },
-                      },
-                      React.createElement(
-                        "label",
-                        { htmlFor: "quiz-answer", className: "block text-sm font-semibold mb-2" },
-                        "\u0110\xE1p \xE1n c\u1EE7a b\u1EA1n",
-                      ),
-                      React.createElement("input", {
-                        id: "quiz-answer",
-                        value: quizInput,
-                        onChange: (e) => setQuizInput(e.target.value),
-                        autoComplete: "off",
-                        autoCapitalize: "none",
-                        spellCheck: false,
-                        placeholder:
-                          mode === "dictation"
-                            ? "Nhập cả câu tiếng Anh"
-                            : "Nh\u1EADp ph\u1EA7n c\xF2n thi\u1EBFu",
-                        className:
-                          "w-full rounded-xl border border-slate-300 px-4 py-3 text-base outline-none focus:border-amber-500",
-                      }),
-                      React.createElement(
-                        "div",
-                        { className: "flex gap-2 mt-3" },
-                        React.createElement(
-                          "button",
-                          {
-                            type: "button",
-                            onClick: () => revealQuiz(true),
-                            className: `${btn} bg-slate-100 text-slate-600`,
-                          },
-                          "B\u1ECF qua",
-                        ),
-                        React.createElement(
-                          "button",
-                          {
-                            type: "submit",
-                            disabled: !quizInput.trim(),
-                            className: `${btn} bg-amber-500 text-white disabled:opacity-40`,
-                          },
-                          "Ki\u1EC3m tra",
-                        ),
-                      ),
-                    )
-                  : React.createElement(
-                      "div",
-                      { className: `rounded-xl p-4 ${quizResult.ok ? "bg-emerald-50" : "bg-rose-50"}` },
-                      React.createElement(
-                        "p",
-                        {
-                          className: `font-bold mb-2 ${quizResult.ok ? "text-emerald-700" : "text-rose-700"}`,
-                        },
-                        quizResult.ok ? "✓ Chính xác" : quizResult.skipped ? "Đã bỏ qua" : "✗ Chưa đúng",
-                      ),
-                      React.createElement(
-                        "p",
-                        { className: "text-sm" },
-                        React.createElement("strong", null, "\u0110\xE1p \xE1n:"),
-                        " ",
-                        quizAnswer,
-                        mode === "dictation" &&
-                          !quizResult.ok &&
-                          quizInput &&
-                          h("small", { className: "coach-input" }, "Bạn đã gõ · " + quizInput),
-                      ),
-                      React.createElement(
-                        "p",
-                        { className: "text-sm mt-1" },
-                        React.createElement("strong", null, "T\u1EEB/c\u1EE5m t\u1EEB:"),
-                        " ",
-                        card.w,
-                        " \u2014 ",
-                        card.m,
-                      ),
-                      mode !== "dictation" &&
-                        React.createElement("p", { className: "text-base font-medium mt-3" }, card.ex),
-                      React.createElement("p", { className: "text-sm text-slate-600 mt-2" }, card.exVi),
-                      React.createElement(
-                        "button",
-                        { onClick: () => go(1), className: `${btn} w-full mt-4 bg-slate-900 text-white` },
-                        "C\xE2u ti\u1EBFp theo \u2192",
-                      ),
-                    ),
-              )
-            : React.createElement(
-                React.Fragment,
-                null,
-                React.createElement(
-                  "div",
-                  {
-                    onClick: flipCard,
-                    className: "cursor-pointer select-none",
-                    style: {
-                      perspective: 1000,
-                      height: card.senses.length || card.usageNote || card.meanings?.length > 2 ? 540 : 430,
-                    },
+                    onClick: () => setPickerOpen((o) => !o),
+                    className:
+                      "flex-1 min-w-0 rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2 text-left",
                   },
                   React.createElement(
                     "div",
-                    {
-                      style: {
-                        position: "relative",
-                        width: "100%",
-                        height: "100%",
-                        transformStyle: "preserve-3d",
-                        transition: "transform .45s",
-                        transform: flipped ? "rotateY(180deg)" : "none",
-                      },
-                    },
+                    { className: "flex items-center justify-between gap-2" },
                     React.createElement(
                       "div",
-                      {
-                        className:
-                          "absolute inset-0 rounded-2xl bg-white shadow-md flex flex-col items-center justify-center p-6 text-center",
-                        style: { backfaceVisibility: "hidden" },
-                      },
+                      { className: "min-w-0" },
                       React.createElement(
-                        "span",
-                        { className: "text-xs text-slate-400 mb-3" },
-                        CATS[card.cat],
+                        "div",
+                        { className: "text-[11px] text-slate-400" },
+                        "Ch\u1EE7 \u0111\u1EC1 \xB7 ",
+                        MODE_LABEL[mode],
                       ),
                       React.createElement(
-                        "span",
-                        { className: "mb-3" },
-                        React.createElement(LevelBadge, { card: card }),
-                      ),
-                      React.createElement("span", { className: "card-term font-bold" }, card.displayWord),
-                      h(Pronunciation, { card }),
-                      React.createElement(
-                        "button",
-                        {
-                          onClick: (e) => {
-                            e.stopPropagation();
-                            setAudioMsg("");
-                            speak(card.speech || card.w.replace(/ \([^)]+\)$/, ""), setAudioMsg);
-                          },
-                          className:
-                            "mt-3 rounded-full border border-slate-300 px-3 py-1 text-sm text-slate-600 hover:bg-slate-100",
-                          "aria-label": "Nghe ph\xE1t \xE2m",
-                        },
-                        "\uD83D\uDD0A Nghe",
-                      ),
-                      audioMsg &&
-                        React.createElement("span", { className: "text-xs text-rose-600 mt-2" }, audioMsg),
-                      React.createElement(
-                        "span",
-                        { className: "text-xs text-slate-400 mt-3" },
-                        "Ch\u1EA1m \u0111\u1EC3 l\u1EADt",
+                        "div",
+                        { className: "text-sm font-semibold truncate" },
+                        nameOf(cat),
                       ),
                     ),
                     React.createElement(
                       "div",
-                      {
-                        className:
-                          "absolute inset-0 rounded-2xl bg-indigo-600 text-white shadow-md flex flex-col items-center justify-center p-5 text-center overflow-y-auto",
-                        style: {
-                          backfaceVisibility: "hidden",
-                          transform: "rotateY(180deg)",
-                          justifyContent:
-                            card.senses.length || card.usageNote || card.meanings?.length > 2
-                              ? "flex-start"
-                              : "center",
+                      { className: "flex items-center gap-2 shrink-0" },
+                      React.createElement(
+                        "span",
+                        { className: "text-sm font-bold tabular-nums" },
+                        cur.r,
+                        React.createElement("span", { className: "text-slate-400 font-medium" }, "/", cur.t),
+                      ),
+                      React.createElement(
+                        "span",
+                        {
+                          className: `text-slate-400 transition-transform ${pickerOpen ? "rotate-180" : ""}`,
                         },
-                      },
-                      React.createElement(
-                        "span",
-                        { className: "mb-2" },
-                        React.createElement(LevelBadge, { card: card, inverse: true }),
+                        "\u25BE",
                       ),
-                      React.createElement("span", { className: "text-sm opacity-70 mb-2" }, card.displayWord),
+                    ),
+                  ),
+                  React.createElement(
+                    "div",
+                    { className: "h-1 rounded-full bg-slate-100 mt-1.5 overflow-hidden" },
+                    React.createElement("div", {
+                      className: "h-full bg-emerald-500 transition-all",
+                      style: { width: `${cur.t ? (cur.r / cur.t) * 100 : 0}%` },
+                    }),
+                  ),
+                ),
+                React.createElement(
+                  "button",
+                  {
+                    disabled: ["due", "test", "plan"].includes(mode),
+                    onClick: () => start(mode, cat, !mixed),
+                    className: `${btn} ${mixed ? "bg-indigo-600 text-white" : "bg-white border border-slate-300"}`,
+                  },
+                  "Tr\u1ED9n",
+                ),
+              ),
+              React.createElement(
+                "button",
+                {
+                  onClick: () => start("quiz", cat, mixed),
+                  className: `${btn} w-full mb-3 ${mode === "quiz" ? "bg-amber-500 text-white" : "bg-amber-100 text-amber-900"}`,
+                },
+                "\u270D\uFE0F Ki\u1EC3m tra t\u1EEB v\u1EF1ng \xB7 ",
+                cur.t,
+                " th\u1EBB",
+              ),
+              h(StudyTools, { schedule, scores, res, category: cat, start, mixed, loaded, mode }),
+              pickerOpen &&
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "mb-3 rounded-2xl bg-white border border-slate-200 shadow-sm max-h-[55vh] overflow-y-auto p-2",
+                  },
+                  React.createElement(
+                    "div",
+                    { className: "sticky top-0 z-10 bg-white pb-2" },
+                    React.createElement(
+                      "label",
+                      { htmlFor: "topic-search", className: "block px-1 mb-1 text-xs text-slate-500" },
+                      "T\xECm ch\u1EE7 \u0111\u1EC1, t\u1EEB ti\u1EBFng Anh ho\u1EB7c ngh\u0129a ti\u1EBFng Vi\u1EC7t",
+                    ),
+                    React.createElement(
+                      "div",
+                      { className: "flex gap-2" },
+                      React.createElement("input", {
+                        id: "topic-search",
+                        type: "search",
+                        value: searchQuery,
+                        onChange: (e) => setSearchQuery(e.target.value),
+                        placeholder: "V\xED d\u1EE5: cong nghe, B2, promotion\u2026",
+                        className:
+                          "w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-base focus:border-indigo-500 outline-none",
+                      }),
                       React.createElement(
-                        "span",
-                        { className: "text-xl font-semibold leading-snug" },
-                        card.primaryMeaning,
+                        "button",
+                        {
+                          onClick: () => setSearchQuery(""),
+                          disabled: !searchQuery,
+                          "aria-label": "X\xF3a t\xECm ki\u1EBFm",
+                          className: "px-2 text-slate-500 disabled:opacity-30",
+                        },
+                        "\u2715",
                       ),
+                    ),
+                  ),
+                  !searchText(searchQuery) && row(-1, "Tất cả chủ đề"),
+                  Object.entries(levelNames)
+                    .filter(([, label]) => matchesSearch(searchText(label), searchQuery))
+                    .map(([value, label]) => row(Number(value), label)),
+                  BATCHES.map((b) => {
+                    const s = stat.of(b.value);
+                    const batchMatch = matchesSearch(searchText(b.label), searchQuery);
+                    const categoryIds = CATS.slice(b.start, b.end)
+                      .map((_, k) => b.start + k)
+                      .filter(
+                        (ci) =>
+                          !searchText(searchQuery) ||
+                          batchMatch ||
+                          matchesSearch(searchText(CATS[ci]), searchQuery),
+                      );
+                    if (!categoryIds.length) return null;
+                    return React.createElement(
+                      "div",
+                      { key: b.value },
                       React.createElement(
-                        "div",
-                        { className: "w-full shrink-0 border-t border-indigo-400 mt-5 pt-4" },
-                        React.createElement(
-                          "div",
-                          { className: "text-sm opacity-75 mb-2" },
-                          card.exampleKind === "glossary"
-                            ? "Ôn nghĩa · Chưa có ví dụ ngữ cảnh"
-                            : card.exampleKind === "phrase"
-                              ? "Cụm dùng trong từ điển"
-                              : card.senses.length
-                                ? "Ví dụ cho nghĩa trong chủ đề này"
-                                : "Câu ví dụ",
-                        ),
+                        "button",
+                        {
+                          onClick: () => setSheet(b.value),
+                          className:
+                            "w-full flex items-center justify-between px-2 pt-3 pb-1 text-left text-[11px] font-bold uppercase tracking-wide text-slate-400",
+                        },
+                        React.createElement("span", null, b.label),
+                        React.createElement("span", { className: "tabular-nums" }, s.r, "/", s.t),
+                      ),
+                      categoryIds.map((ci) => row(ci, cleanName(CATS[ci]))),
+                    );
+                  }),
+                  searchText(searchQuery) &&
+                    React.createElement(
+                      "div",
+                      { className: "border-t border-slate-100 mt-2 pt-2" },
+                      React.createElement(
+                        "p",
+                        { className: "px-2 py-1 text-xs font-semibold text-slate-500" },
+                        "T\u1EEB v\u1EF1ng \xB7 ",
+                        searchResults.length,
+                        " k\u1EBFt qu\u1EA3",
+                        searchResults.length > 30 ? " · hiển thị 30 mục đầu, nhập thêm để thu hẹp" : "",
+                      ),
+                      searchResults.length === 0 &&
                         React.createElement(
                           "p",
-                          { className: "text-base font-medium leading-snug" },
-                          card.ex,
+                          { className: "p-3 text-sm text-slate-500" },
+                          "Kh\xF4ng c\xF3 t\u1EEB ph\xF9 h\u1EE3p. Th\u1EED t\u1EEB ng\u1EAFn h\u01A1n ho\u1EB7c t\xECm kh\xF4ng d\u1EA5u.",
                         ),
-                        React.createElement(
-                          "p",
-                          { className: "mt-3 text-sm leading-relaxed text-indigo-100" },
-                          card.exVi,
-                        ),
+                      searchResults.slice(0, 30).map((c) =>
                         React.createElement(
                           "button",
                           {
-                            onClick: (e) => {
-                              e.stopPropagation();
-                              setAudioMsg("");
-                              speak(card.ex, setAudioMsg);
-                            },
-                            className:
-                              "mt-4 rounded-full bg-white/20 border border-indigo-300 px-4 py-2 text-sm font-semibold",
-                            "aria-label": "Nghe l\u1EA1i c\xE2u v\xED d\u1EE5",
+                            key: c.id,
+                            onClick: () => openCard(c.id, mode),
+                            className: "w-full text-left rounded-xl p-3 hover:bg-indigo-50",
                           },
-                          card.exampleKind === "glossary"
-                            ? "🔊 Nghe từ"
-                            : card.exampleKind === "phrase"
-                              ? "🔊 Nghe cụm từ"
-                              : "🔊 Nghe lại cả câu",
-                        ),
-                        audioMsg &&
-                          React.createElement("span", { className: "text-xs text-rose-100 mt-2" }, audioMsg),
-                        card.senses.length > 0 &&
                           React.createElement(
-                            "p",
-                            { className: "mt-4 text-sm text-indigo-100" },
-                            "C\xE1c ngh\u0129a/c\xE1ch d\xF9ng kh\xE1c \xB7 Cu\u1ED9n \u0111\u1EC3 xem",
+                            "span",
+                            { className: "block text-sm font-semibold" },
+                            c.w,
+                            " ",
+                            React.createElement(LevelBadge, { card: c }),
+                            " ",
+                            React.createElement("span", { className: "text-indigo-500" }, "\u2192"),
                           ),
-                        card.senses.map((sense, senseIndex) =>
+                          React.createElement(
+                            "span",
+                            { className: "block text-xs text-slate-500 truncate" },
+                            c.m,
+                          ),
+                          React.createElement(
+                            "span",
+                            { className: "block text-[11px] text-slate-400 mt-1" },
+                            cleanName(CATS[c.cat]),
+                          ),
+                        ),
+                      ),
+                    ),
+                ),
+              sheet !== null &&
+                (() => {
+                  const s = stat.of(sheet);
+                  const left = s.t - s.r;
+                  const opt = (m, label, n, cls) =>
+                    React.createElement(
+                      "button",
+                      {
+                        disabled: n === 0,
+                        onClick: () => {
+                          start(m, sheet, m === "both" ? true : mixed);
+                          setSheet(null);
+                          setPickerOpen(false);
+                        },
+                        className: `w-full flex items-center justify-between rounded-2xl px-4 py-3.5 font-semibold disabled:opacity-40 ${cls}`,
+                      },
+                      React.createElement("span", null, label),
+                      React.createElement(
+                        "span",
+                        { className: "tabular-nums text-sm opacity-80" },
+                        n,
+                        " t\u1EEB",
+                      ),
+                    );
+                  return React.createElement(
+                    "div",
+                    {
+                      className: "fixed inset-0 z-50 flex items-end justify-center bg-black/40",
+                      onClick: () => setSheet(null),
+                    },
+                    React.createElement(
+                      "div",
+                      {
+                        onClick: (e) => e.stopPropagation(),
+                        className: "w-full max-w-md rounded-t-3xl bg-white p-5",
+                        style: {
+                          maxHeight: "90vh",
+                          overflowY: "auto",
+                          paddingBottom: "calc(1.25rem + env(safe-area-inset-bottom, 0px))",
+                        },
+                      },
+                      React.createElement("div", {
+                        className: "mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200",
+                      }),
+                      React.createElement(
+                        "div",
+                        { className: "font-bold text-lg leading-snug" },
+                        nameOf(sheet),
+                      ),
+                      React.createElement(
+                        "div",
+                        { className: "text-sm mb-4" },
+                        React.createElement(
+                          "span",
+                          { className: "text-emerald-600 font-semibold" },
+                          s.r,
+                          " \u0111\xE3 nh\u1EDB",
+                        ),
+                        React.createElement("span", { className: "text-slate-400" }, " \xB7 "),
+                        React.createElement(
+                          "span",
+                          { className: "text-rose-600 font-semibold" },
+                          left,
+                          " ch\u01B0a nh\u1EDB",
+                        ),
+                      ),
+                      React.createElement(
+                        "div",
+                        { className: "flex flex-col gap-2" },
+                        opt("new", "Học từ chưa nhớ", left, "bg-rose-100 text-rose-700"),
+                        opt("known", "Ôn từ đã nhớ", s.r, "bg-emerald-100 text-emerald-700"),
+                        opt("both", "Trộn cả hai", s.t, "bg-indigo-600 text-white"),
+                        opt("quiz", "Kiểm tra từ vựng", s.t, "bg-amber-100 text-amber-900"),
+                      ),
+                      React.createElement(
+                        "button",
+                        {
+                          onClick: () => setSheet(null),
+                          className: "mt-3 w-full py-2 text-sm text-slate-500",
+                        },
+                        "\u0110\xF3ng",
+                      ),
+                    ),
+                  );
+                })(),
+            );
+          })(),
+          React.createElement(
+            "div",
+            { className: "h-1.5 rounded-full bg-slate-200 mb-1 overflow-hidden" },
+            React.createElement("div", {
+              className: "h-full bg-indigo-600 transition-all",
+              style: { width: `${pct}%` },
+            }),
+          ),
+          React.createElement(
+            "div",
+            { className: "flex justify-between text-xs text-slate-500 mb-3" },
+            React.createElement("span", null, Math.min(idx + 1, deck.length), " / ", deck.length),
+            React.createElement(
+              "span",
+              null,
+              React.createElement(
+                "span",
+                { className: "text-emerald-600 font-semibold" },
+                rightCount,
+                " \u0111\xFAng",
+              ),
+              " · ",
+              React.createElement(
+                "span",
+                { className: "text-rose-600 font-semibold" },
+                wrongIds.length,
+                " sai",
+              ),
+            ),
+          ),
+          deck.length === 0
+            ? React.createElement(
+                "div",
+                { className: "rounded-2xl bg-white p-8 text-center shadow-sm" },
+                React.createElement(
+                  "p",
+                  { className: "font-semibold mb-1" },
+                  "Kh\xF4ng c\xF3 th\u1EBB n\xE0o trong l\u1EF1a ch\u1ECDn n\xE0y",
+                ),
+                React.createElement(
+                  "p",
+                  { className: "text-sm text-slate-500" },
+                  "H\xE3y ch\u1ECDn ch\u1EE7 \u0111\u1EC1 ho\u1EB7c ch\u1EBF \u0111\u1ED9 kh\xE1c.",
+                ),
+              )
+            : done
+              ? React.createElement(
+                  "div",
+                  { className: "rounded-2xl bg-white p-8 text-center shadow-sm" },
+                  React.createElement(
+                    "p",
+                    { className: "text-lg font-bold mb-1" },
+                    "H\u1EBFt b\u1ED9 th\u1EBB",
+                  ),
+                  mode === "test"
+                    ? h(
+                        "p",
+                        { className: "coach-result" },
+                        nameOf(cat) + " · " + points + " / " + deck.length + " đúng",
+                      )
+                    : React.createElement(
+                        "p",
+                        { className: "text-sm text-slate-500 mb-4" },
+                        "C\xF2n ",
+                        wrongIds.length,
+                        " t\u1EEB ch\u01B0a nh\u1EDB.",
+                      ),
+                  React.createElement(
+                    "div",
+                    { className: "flex gap-2 justify-center" },
+                    React.createElement(
+                      "button",
+                      {
+                        onClick: () => start(mode === "due" ? "all" : mode, cat, mixed),
+                        className: `${btn} bg-slate-900 text-white`,
+                      },
+                      mode === "due"
+                        ? "Học cả nhóm"
+                        : mode === "test"
+                          ? "Đề mới"
+                          : mode === "plan"
+                            ? "Lượt tiếp theo"
+                            : "Học lại bộ này",
+                    ),
+                    mode === "test" && points < deck.length
+                      ? h(
+                          "button",
+                          {
+                            className: btn + " bg-rose-600 text-white",
+                            onClick: () => {
+                              start("wrong", cat, false);
+                              setDeck(deck.filter((id) => res[id] === "w"));
+                            },
+                          },
+                          "Ôn câu sai",
+                        )
+                      : mode !== "test" &&
+                          wrongIds.length > 0 &&
+                          React.createElement(
+                            "button",
+                            {
+                              onClick: () => start("wrong", -1, mixed),
+                              className: `${btn} bg-rose-600 text-white`,
+                            },
+                            "\xD4n c\xE2u sai",
+                          ),
+                  ),
+                )
+              : typedModes.has(mode)
+                ? React.createElement(
+                    "div",
+                    { className: "rounded-2xl bg-white shadow-md p-5" },
+                    React.createElement(
+                      "div",
+                      { className: "flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-4" },
+                      React.createElement("span", null, CATS[card.cat]),
+                      React.createElement(LevelBadge, { card: card }),
+                    ),
+                    h(ExercisePrompt, { card, mode, message: audioMsg, onMessage: setAudioMsg }),
+                    !quizResult
+                      ? React.createElement(
+                          "form",
+                          {
+                            onSubmit: (e) => {
+                              e.preventDefault();
+                              revealQuiz();
+                            },
+                          },
+                          React.createElement(
+                            "label",
+                            { htmlFor: "quiz-answer", className: "block text-sm font-semibold mb-2" },
+                            "\u0110\xE1p \xE1n c\u1EE7a b\u1EA1n",
+                          ),
+                          React.createElement("input", {
+                            id: "quiz-answer",
+                            value: quizInput,
+                            onChange: (e) => setQuizInput(e.target.value),
+                            autoComplete: "off",
+                            autoCapitalize: "none",
+                            spellCheck: false,
+                            placeholder:
+                              mode === "dictation"
+                                ? "Nhập cả câu tiếng Anh"
+                                : "Nh\u1EADp ph\u1EA7n c\xF2n thi\u1EBFu",
+                            className:
+                              "w-full rounded-xl border border-slate-300 px-4 py-3 text-base outline-none focus:border-amber-500",
+                          }),
                           React.createElement(
                             "div",
-                            { key: senseIndex, className: "mt-5 border-t border-indigo-400 pt-4 text-left" },
-                            React.createElement(
-                              "p",
-                              { className: "text-base font-semibold" },
-                              senseIndex + 2,
-                              ". ",
-                              sense.meaning,
-                              " ",
-                              React.createElement(
-                                "span",
-                                { className: "text-sm font-normal opacity-80" },
-                                "(",
-                                sense.pos === "phrase" ? "cụm từ" : sense.pos,
-                                ")",
-                              ),
-                            ),
-                            React.createElement(
-                              "p",
-                              { className: "mt-2 text-base leading-relaxed" },
-                              sense.en,
-                            ),
-                            React.createElement(
-                              "p",
-                              { className: "mt-2 text-sm leading-relaxed text-indigo-100" },
-                              sense.vi,
-                            ),
+                            { className: "flex gap-2 mt-3" },
                             React.createElement(
                               "button",
                               {
                                 type: "button",
-                                onClick: (e) => {
-                                  e.stopPropagation();
-                                  setAudioMsg("");
-                                  speak(sense.en, setAudioMsg);
-                                },
-                                className:
-                                  "mt-3 rounded-full bg-white/20 border border-indigo-300 px-4 py-2 text-sm font-semibold",
-                                "aria-label": `Nghe câu: ${sense.meaning}`,
+                                onClick: () => revealQuiz(true),
+                                className: `${btn} bg-slate-100 text-slate-600`,
                               },
-                              "\uD83D\uDD0A Nghe c\xE2u n\xE0y",
-                            ),
-                          ),
-                        ),
-                        card.meanings?.length > 0 &&
-                          React.createElement(
-                            "div",
-                            { className: "mt-5 border-t border-indigo-400 pt-4 text-left" },
-                            React.createElement(
-                              "p",
-                              { className: "text-sm font-semibold mb-2" },
-                              "C\xE1c ngh\u0129a t\u1EEB \u0111i\u1EC3n \xB7 Ch\u1ECDn theo ng\u1EEF c\u1EA3nh",
+                              "B\u1ECF qua",
                             ),
                             React.createElement(
-                              "ul",
-                              { className: "text-sm space-y-2" },
-                              card.meanings.map((item, i) =>
-                                React.createElement(
-                                  "li",
-                                  { key: i },
-                                  React.createElement(
-                                    "span",
-                                    { className: "opacity-70" },
-                                    "(",
-                                    item.pos,
-                                    ")",
-                                  ),
-                                  " ",
-                                  item.meaning,
-                                ),
-                              ),
+                              "button",
+                              {
+                                type: "submit",
+                                disabled: !quizInput.trim(),
+                                className: `${btn} bg-amber-500 text-white disabled:opacity-40`,
+                              },
+                              "Ki\u1EC3m tra",
                             ),
                           ),
-                        card.meaningReview &&
-                          React.createElement(
-                            "p",
-                            { className: "mt-4 text-left text-xs text-indigo-100" },
-                            "\u0110\xE3 \u0111\u1ED1i chi\u1EBFu c\xE1c ngh\u0129a li\u1EC7t k\xEA \xB7 ",
-                            card.meaningReview.date,
-                            " \xB7 ",
-                            card.meaningReview.sources.map((url, i) =>
-                              React.createElement(
-                                React.Fragment,
-                                { key: url },
-                                React.createElement(
-                                  "a",
-                                  {
-                                    className: "underline",
-                                    href: url,
-                                    target: "_blank",
-                                    rel: "noreferrer",
-                                    onClick: (e) => e.stopPropagation(),
-                                  },
-                                  "Oxford ",
-                                  i + 1,
-                                ),
-                                i < card.meaningReview.sources.length - 1 ? " · " : "",
-                              ),
-                            ),
-                          ),
-                        card.usageNote &&
+                        )
+                      : React.createElement(
+                          "div",
+                          { className: `rounded-xl p-4 ${quizResult.ok ? "bg-emerald-50" : "bg-rose-50"}` },
                           React.createElement(
                             "p",
                             {
-                              className:
-                                "mt-5 rounded-lg bg-indigo-800/40 p-3 text-left text-sm leading-relaxed",
+                              className: `font-bold mb-2 ${quizResult.ok ? "text-emerald-700" : "text-rose-700"}`,
                             },
-                            React.createElement("strong", null, "L\u01B0u \xFD: "),
-                            card.usageNote,
+                            quizResult.ok ? "✓ Chính xác" : quizResult.skipped ? "Đã bỏ qua" : "✗ Chưa đúng",
                           ),
+                          React.createElement(
+                            "p",
+                            { className: "text-sm" },
+                            React.createElement("strong", null, "\u0110\xE1p \xE1n:"),
+                            " ",
+                            quizAnswer,
+                            mode === "dictation" &&
+                              !quizResult.ok &&
+                              quizInput &&
+                              h("small", { className: "coach-input" }, "Bạn đã gõ · " + quizInput),
+                          ),
+                          React.createElement(
+                            "p",
+                            { className: "text-sm mt-1" },
+                            React.createElement("strong", null, "T\u1EEB/c\u1EE5m t\u1EEB:"),
+                            " ",
+                            card.w,
+                            " \u2014 ",
+                            card.m,
+                          ),
+                          mode !== "dictation" &&
+                            React.createElement("p", { className: "text-base font-medium mt-3" }, card.ex),
+                          React.createElement("p", { className: "text-sm text-slate-600 mt-2" }, card.exVi),
+                          React.createElement(
+                            "button",
+                            { onClick: () => go(1), className: `${btn} w-full mt-4 bg-slate-900 text-white` },
+                            "C\xE2u ti\u1EBFp theo \u2192",
+                          ),
+                        ),
+                  )
+                : React.createElement(
+                    React.Fragment,
+                    null,
+                    React.createElement(
+                      "div",
+                      {
+                        onClick: flipCard,
+                        className: "cursor-pointer select-none",
+                        style: {
+                          perspective: 1000,
+                          height:
+                            card.senses.length || card.usageNote || card.meanings?.length > 2 ? 540 : 430,
+                        },
+                      },
+                      React.createElement(
+                        "div",
+                        {
+                          style: {
+                            position: "relative",
+                            width: "100%",
+                            height: "100%",
+                            transformStyle: "preserve-3d",
+                            transition: "transform .45s",
+                            transform: flipped ? "rotateY(180deg)" : "none",
+                          },
+                        },
+                        React.createElement(
+                          "div",
+                          {
+                            className:
+                              "absolute inset-0 rounded-2xl bg-white shadow-md flex flex-col items-center justify-center p-6 text-center",
+                            style: { backfaceVisibility: "hidden" },
+                          },
+                          React.createElement(
+                            "span",
+                            { className: "text-xs text-slate-400 mb-3" },
+                            CATS[card.cat],
+                          ),
+                          React.createElement(
+                            "span",
+                            { className: "mb-3" },
+                            React.createElement(LevelBadge, { card: card }),
+                          ),
+                          React.createElement("span", { className: "card-term font-bold" }, card.displayWord),
+                          h(Pronunciation, { card }),
+                          React.createElement(
+                            "button",
+                            {
+                              onClick: (e) => {
+                                e.stopPropagation();
+                                setAudioMsg("");
+                                speak(card.speech || card.w.replace(/ \([^)]+\)$/, ""), setAudioMsg);
+                              },
+                              className:
+                                "mt-3 rounded-full border border-slate-300 px-3 py-1 text-sm text-slate-600 hover:bg-slate-100",
+                              "aria-label": "Nghe ph\xE1t \xE2m",
+                            },
+                            "\uD83D\uDD0A Nghe",
+                          ),
+                          audioMsg &&
+                            React.createElement(
+                              "span",
+                              { className: "text-xs text-rose-600 mt-2" },
+                              audioMsg,
+                            ),
+                          React.createElement(
+                            "span",
+                            { className: "text-xs text-slate-400 mt-3" },
+                            "Ch\u1EA1m \u0111\u1EC3 l\u1EADt",
+                          ),
+                        ),
+                        React.createElement(
+                          "div",
+                          {
+                            className:
+                              "absolute inset-0 rounded-2xl bg-indigo-600 text-white shadow-md flex flex-col items-center justify-center p-5 text-center overflow-y-auto",
+                            style: {
+                              backfaceVisibility: "hidden",
+                              transform: "rotateY(180deg)",
+                              justifyContent:
+                                card.senses.length || card.usageNote || card.meanings?.length > 2
+                                  ? "flex-start"
+                                  : "center",
+                            },
+                          },
+                          React.createElement(
+                            "span",
+                            { className: "mb-2" },
+                            React.createElement(LevelBadge, { card: card, inverse: true }),
+                          ),
+                          React.createElement(
+                            "span",
+                            { className: "text-sm opacity-70 mb-2" },
+                            card.displayWord,
+                          ),
+                          React.createElement(
+                            "span",
+                            { className: "text-xl font-semibold leading-snug" },
+                            card.primaryMeaning,
+                          ),
+                          React.createElement(
+                            "div",
+                            { className: "w-full shrink-0 border-t border-indigo-400 mt-5 pt-4" },
+                            React.createElement(
+                              "div",
+                              { className: "text-sm opacity-75 mb-2" },
+                              card.exampleKind === "glossary"
+                                ? "Ôn nghĩa · Chưa có ví dụ ngữ cảnh"
+                                : card.exampleKind === "phrase"
+                                  ? "Cụm dùng trong từ điển"
+                                  : card.senses.length
+                                    ? "Ví dụ cho nghĩa trong chủ đề này"
+                                    : "Câu ví dụ",
+                            ),
+                            React.createElement(
+                              "p",
+                              { className: "text-base font-medium leading-snug" },
+                              card.ex,
+                            ),
+                            React.createElement(
+                              "p",
+                              { className: "mt-3 text-sm leading-relaxed text-indigo-100" },
+                              card.exVi,
+                            ),
+                            React.createElement(
+                              "button",
+                              {
+                                onClick: (e) => {
+                                  e.stopPropagation();
+                                  setAudioMsg("");
+                                  speak(card.ex, setAudioMsg);
+                                },
+                                className:
+                                  "mt-4 rounded-full bg-white/20 border border-indigo-300 px-4 py-2 text-sm font-semibold",
+                                "aria-label": "Nghe l\u1EA1i c\xE2u v\xED d\u1EE5",
+                              },
+                              card.exampleKind === "glossary"
+                                ? "🔊 Nghe từ"
+                                : card.exampleKind === "phrase"
+                                  ? "🔊 Nghe cụm từ"
+                                  : "🔊 Nghe lại cả câu",
+                            ),
+                            audioMsg &&
+                              React.createElement(
+                                "span",
+                                { className: "text-xs text-rose-100 mt-2" },
+                                audioMsg,
+                              ),
+                            card.senses.length > 0 &&
+                              React.createElement(
+                                "p",
+                                { className: "mt-4 text-sm text-indigo-100" },
+                                "C\xE1c ngh\u0129a/c\xE1ch d\xF9ng kh\xE1c \xB7 Cu\u1ED9n \u0111\u1EC3 xem",
+                              ),
+                            card.senses.map((sense, senseIndex) =>
+                              React.createElement(
+                                "div",
+                                {
+                                  key: senseIndex,
+                                  className: "mt-5 border-t border-indigo-400 pt-4 text-left",
+                                },
+                                React.createElement(
+                                  "p",
+                                  { className: "text-base font-semibold" },
+                                  senseIndex + 2,
+                                  ". ",
+                                  sense.meaning,
+                                  " ",
+                                  React.createElement(
+                                    "span",
+                                    { className: "text-sm font-normal opacity-80" },
+                                    "(",
+                                    sense.pos === "phrase" ? "cụm từ" : sense.pos,
+                                    ")",
+                                  ),
+                                ),
+                                React.createElement(
+                                  "p",
+                                  { className: "mt-2 text-base leading-relaxed" },
+                                  sense.en,
+                                ),
+                                React.createElement(
+                                  "p",
+                                  { className: "mt-2 text-sm leading-relaxed text-indigo-100" },
+                                  sense.vi,
+                                ),
+                                React.createElement(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    onClick: (e) => {
+                                      e.stopPropagation();
+                                      setAudioMsg("");
+                                      speak(sense.en, setAudioMsg);
+                                    },
+                                    className:
+                                      "mt-3 rounded-full bg-white/20 border border-indigo-300 px-4 py-2 text-sm font-semibold",
+                                    "aria-label": `Nghe câu: ${sense.meaning}`,
+                                  },
+                                  "\uD83D\uDD0A Nghe c\xE2u n\xE0y",
+                                ),
+                              ),
+                            ),
+                            card.meanings?.length > 0 &&
+                              React.createElement(
+                                "div",
+                                { className: "mt-5 border-t border-indigo-400 pt-4 text-left" },
+                                React.createElement(
+                                  "p",
+                                  { className: "text-sm font-semibold mb-2" },
+                                  "C\xE1c ngh\u0129a t\u1EEB \u0111i\u1EC3n \xB7 Ch\u1ECDn theo ng\u1EEF c\u1EA3nh",
+                                ),
+                                React.createElement(
+                                  "ul",
+                                  { className: "text-sm space-y-2" },
+                                  card.meanings.map((item, i) =>
+                                    React.createElement(
+                                      "li",
+                                      { key: i },
+                                      React.createElement(
+                                        "span",
+                                        { className: "opacity-70" },
+                                        "(",
+                                        item.pos,
+                                        ")",
+                                      ),
+                                      " ",
+                                      item.meaning,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            card.meaningReview &&
+                              React.createElement(
+                                "p",
+                                { className: "mt-4 text-left text-xs text-indigo-100" },
+                                "\u0110\xE3 \u0111\u1ED1i chi\u1EBFu c\xE1c ngh\u0129a li\u1EC7t k\xEA \xB7 ",
+                                card.meaningReview.date,
+                                " \xB7 ",
+                                card.meaningReview.sources.map((url, i) =>
+                                  React.createElement(
+                                    React.Fragment,
+                                    { key: url },
+                                    React.createElement(
+                                      "a",
+                                      {
+                                        className: "underline",
+                                        href: url,
+                                        target: "_blank",
+                                        rel: "noreferrer",
+                                        onClick: (e) => e.stopPropagation(),
+                                      },
+                                      "Oxford ",
+                                      i + 1,
+                                    ),
+                                    i < card.meaningReview.sources.length - 1 ? " · " : "",
+                                  ),
+                                ),
+                              ),
+                            card.usageNote &&
+                              React.createElement(
+                                "p",
+                                {
+                                  className:
+                                    "mt-5 rounded-lg bg-indigo-800/40 p-3 text-left text-sm leading-relaxed",
+                                },
+                                React.createElement("strong", null, "L\u01B0u \xFD: "),
+                                card.usageNote,
+                              ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    React.createElement(
+                      "div",
+                      { className: "h-5 mt-2 text-center text-xs" },
+                      status === "r" &&
+                        React.createElement(
+                          "span",
+                          { className: "text-emerald-600" },
+                          "L\u1EA7n tr\u01B0\u1EDBc: \u0111\xE3 nh\u1EDB",
+                        ),
+                      status === "w" &&
+                        React.createElement(
+                          "span",
+                          { className: "text-rose-600" },
+                          "L\u1EA7n tr\u01B0\u1EDBc: ch\u01B0a nh\u1EDB",
+                        ),
+                    ),
+                    React.createElement(
+                      "div",
+                      { className: "flex gap-2 mt-1" },
+                      React.createElement(
+                        "button",
+                        {
+                          onClick: () => mark(false),
+                          className: `${btn} flex-1 bg-rose-100 text-rose-700 hover:bg-rose-200`,
+                        },
+                        "\u2717 Ch\u01B0a nh\u1EDB",
+                      ),
+                      React.createElement(
+                        "button",
+                        {
+                          onClick: () => mark(true),
+                          className: `${btn} flex-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200`,
+                        },
+                        "\u2713 \u0110\xE3 nh\u1EDB",
                       ),
                     ),
                   ),
-                ),
-                React.createElement(
-                  "div",
-                  { className: "h-5 mt-2 text-center text-xs" },
-                  status === "r" &&
-                    React.createElement(
-                      "span",
-                      { className: "text-emerald-600" },
-                      "L\u1EA7n tr\u01B0\u1EDBc: \u0111\xE3 nh\u1EDB",
-                    ),
-                  status === "w" &&
-                    React.createElement(
-                      "span",
-                      { className: "text-rose-600" },
-                      "L\u1EA7n tr\u01B0\u1EDBc: ch\u01B0a nh\u1EDB",
-                    ),
-                ),
-                React.createElement(
-                  "div",
-                  { className: "flex gap-2 mt-1" },
-                  React.createElement(
-                    "button",
-                    {
-                      onClick: () => mark(false),
-                      className: `${btn} flex-1 bg-rose-100 text-rose-700 hover:bg-rose-200`,
-                    },
-                    "\u2717 Ch\u01B0a nh\u1EDB",
-                  ),
-                  React.createElement(
-                    "button",
-                    {
-                      onClick: () => mark(true),
-                      className: `${btn} flex-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200`,
-                    },
-                    "\u2713 \u0110\xE3 nh\u1EDB",
-                  ),
-                ),
-              ),
-      React.createElement(
-        "div",
-        { className: "flex gap-2 mt-3" },
-        React.createElement(
-          "button",
-          {
-            onClick: () => go(-1),
-            disabled: idx === 0 || mode === "test",
-            className: `${btn} flex-1 bg-white border border-slate-300 disabled:opacity-40`,
-          },
-          "\u2190 L\xF9i",
+          React.createElement(
+            "div",
+            { className: "flex gap-2 mt-3" },
+            React.createElement(
+              "button",
+              {
+                onClick: () => go(-1),
+                disabled: idx === 0 || mode === "test",
+                className: `${btn} flex-1 bg-white border border-slate-300 disabled:opacity-40`,
+              },
+              "\u2190 L\xF9i",
+            ),
+            React.createElement(
+              "button",
+              {
+                onClick: () => go(1),
+                disabled: done || (typedModes.has(mode) && !quizResult),
+                className: `${btn} flex-1 bg-white border border-slate-300 disabled:opacity-40`,
+              },
+              "Ti\u1EBFn \u2192",
+            ),
+          ),
+          card &&
+            (!typedModes.has(mode) || quizResult) &&
+            h(CardNotes, {
+              key: card.id,
+              card,
+              entry: schedule[card.id],
+              score: scores[card.id],
+              openLesson,
+              message: audioMsg,
+              onMessage: setAudioMsg,
+            }),
         ),
-        React.createElement(
-          "button",
-          {
-            onClick: () => go(1),
-            disabled: done || (typedModes.has(mode) && !quizResult),
-            className: `${btn} flex-1 bg-white border border-slate-300 disabled:opacity-40`,
-          },
-          "Ti\u1EBFn \u2192",
-        ),
-      ),
-      card &&
-        (!typedModes.has(mode) || quizResult) &&
-        h(CardNotes, {
-          key: card.id,
-          card,
-          entry: schedule[card.id],
-          score: scores[card.id],
-          message: audioMsg,
-          onMessage: setAudioMsg,
-        }),
       React.createElement(
         "button",
         { onClick: resetAll, className: "mt-5 text-sm font-semibold text-rose-600 underline" },
-        confirmReset ? "Bấm lần nữa để xóa" : "Xóa tiến độ",
+        confirmReset ? "Bấm lần nữa để xóa tất cả" : "Xóa tiến độ từ vựng và ngữ pháp",
       ),
       React.createElement(
         "details",

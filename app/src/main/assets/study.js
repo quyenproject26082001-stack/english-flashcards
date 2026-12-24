@@ -196,7 +196,7 @@ function Pronunciation({ card, onMessage }) {
   const { uk, us } = card.detail;
   return h("div", { className: "study-ipa" }, row("UK", uk), row("US", us));
 }
-function CardNotes({ card, entry, score, onMessage, message }) {
+function CardNotes({ card, entry, score, onMessage, message, openLesson }) {
   const info = card.detail;
   function list(title, values) {
     if (!values?.length) return null;
@@ -217,6 +217,7 @@ function CardNotes({ card, entry, score, onMessage, message }) {
     h("summary", null, "Tra cứu · " + mastery(score, entry)),
     score && h("p", null, score[0] + " đúng · " + score[1] + " sai · " + score[2] + " đúng liên tiếp"),
     entry && h("small", null, "Bậc ôn " + entry[0] + " / " + intervals.length),
+    h(RelatedLessons, { card, openLesson }),
     info.tip && h("p", { className: "coach-tip" }, info.tip),
     h("h2", null, card.displayWord),
     h(Pronunciation, { card, onMessage }),

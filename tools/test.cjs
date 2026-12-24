@@ -80,6 +80,10 @@ const renderer = require("react-test-renderer");
     "alignment.js",
     "coach.js",
     "study.js",
+    "curriculum.js",
+    "grammar.js",
+    "workplace.js",
+    "grammar-ui.js",
     "app.js",
   ]);
   await act(async () => {
@@ -232,7 +236,11 @@ const renderer = require("react-test-renderer");
   }
   const shifted = cards.find((c) => c.level !== "A1" && c.level);
   assert.equal(
-    run("restoreStudySession(" + JSON.stringify({ cat: -101, deck: [cards.find(c=>c.level==="A1").id, shifted.id], idx: 1 }) + ").idx"),
+    run(
+      "restoreStudySession(" +
+        JSON.stringify({ cat: -101, deck: [cards.find((c) => c.level === "A1").id, shifted.id], idx: 1 }) +
+        ").idx",
+    ),
     1,
   );
   assert.equal(byId["plus:plume"].ex, "A white plume decorated her hat.");
@@ -309,6 +317,39 @@ const renderer = require("react-test-renderer");
   console.log(
     "PASS v3: dictation, adaptive practice, TOEIC, all levels, score after relaunch, backup and data audit",
   );
+  saved = JSON.stringify({
+    res: { "0-1": "r" },
+    cat: -1,
+    session: { deck: ids, idx: 1, cat: -1, mode: "all" },
+  });
+  await mount();
+  await click("Ngữ pháp");
+  await click("Luyện tập");
+  await click("Viết lại câu");
+  await act(async () =>
+    root.root
+      .findByProps({ "aria-label": "Đáp án ngữ pháp" })
+      .props.onChange({ target: { value: "incorrect" } }),
+  );
+  await act(async () => root.root.findByType("form").props.onSubmit({ preventDefault() {} }));
+  await click("Cần ôn");
+  await click("Câu tiếp theo");
+  await flush();
+  const g4 = JSON.parse(saved);
+  assert.deepEqual(g4.grammar.active.results, [0]);
+  assert.equal(g4.session.idx, 1);
+  await act(async () => root.unmount());
+  await mount();
+  assert(JSON.stringify(root.toJSON()).includes("2/15"));
+  await click("Xuất tiến độ");
+  const restored = run("parseToeicBackup(" + JSON.stringify(backup) + ")");
+  assert.equal(restored.grammar.active.results.length, 1);
+  assert.equal(Object.keys(restored.grammar.errors).length, 1);
+  await click("Từ vựng");
+  await flush();
+  assert.equal(JSON.parse(saved).session.idx, 1);
+  await act(async () => root.unmount());
+  console.log("PASS v4: grammar self-assessment, progress, vocabulary switch, backup and resume");
   process.exit(0);
 })().catch((e) => {
   console.error(e);
