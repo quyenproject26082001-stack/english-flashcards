@@ -324,6 +324,7 @@ function parseToeicBackup(text) {
     schedule: readSchedule(d.schedule),
     scores: readScores(d),
     grammar: Grammar.restore(d.grammar),
+    speaking: Speaking.restore(d.speaking),
     cat: validCategory(d.cat) ? d.cat : -1,
     mixed: !!d.mixed,
     session: restoreStudySession(d.session),
@@ -332,6 +333,7 @@ function parseToeicBackup(text) {
 function ToeicFlashcards() {
   const [page, setPage] = useState("words");
   const [lessonId, setLesson] = useState("A1-01");
+  const [speaking, setSpeaking] = useState(() => Speaking.restore());
   const [grammar, setGrammar] = useState(() => Grammar.restore());
   const goPage = (tab) => {
     gmMove();
@@ -386,6 +388,7 @@ function ToeicFlashcards() {
         setScores(readScores(d));
         const savedGrammar = Grammar.restore(d.grammar);
         setGrammar(savedGrammar);
+        setSpeaking(Speaking.restore(d.speaking));
         if (savedGrammar.active && d.section === "run") setPage("run");
         setLog(Array.isArray(d.log) ? d.log.filter((e) => BY_ID[e.id]) : []);
         setRecent(recentEntries(d.recent || (Array.isArray(d.log) ? d.log : [])));
@@ -425,6 +428,7 @@ function ToeicFlashcards() {
       res,
       schedule,
       grammar,
+      speaking,
       section: page,
       scores,
       log: log.slice(-300),
@@ -441,6 +445,7 @@ function ToeicFlashcards() {
     res,
     schedule,
     grammar,
+    speaking,
     page,
     scores,
     points,
@@ -487,12 +492,17 @@ function ToeicFlashcards() {
   };
   const receiveBackup = async (text) => {
     try {
+      const raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+      if (raw?.format === "speaking-profile-v1") {
+        Speaking.importProfile(raw);
+        return;
+      }
       const data = parseToeicBackup(text);
       if (
         !window.confirm(
           "Nhập bản sao lưu sẽ thay tiến độ hiện tại bằng " +
             Object.keys(data.res).length +
-            " thẻ đã đánh giá và thay cả tiến độ ngữ pháp. Bạn có muốn tiếp tục?",
+            " thẻ đã đánh giá và thay cả tiến độ ngữ pháp, Speaking. Bạn có muốn tiếp tục?",
         )
       )
         return;
@@ -553,6 +563,7 @@ function ToeicFlashcards() {
     setSchedule({});
     setScores({});
     setGrammar(Grammar.restore());
+    setSpeaking(Speaking.restore());
     setPoints(0);
     setLog([]);
     setRecent([]);
@@ -746,7 +757,7 @@ function ToeicFlashcards() {
       React.createElement(
         "p",
         { className: "text-xs text-slate-500 mt-1 mb-2" },
-        "4.0 · 25.000 thẻ · 400 bài ngữ pháp",
+        "5.0 · 25.000 thẻ · Ngữ pháp · Speaking",
       ),
       React.createElement(
         "div",
@@ -778,8 +789,10 @@ function ToeicFlashcards() {
         ),
       ),
       loaded && h(EnglishNav, { page, go: goPage }),
+      loaded && page === "speaking" && h(SpeakingView, { state: speaking, update: setSpeaking, openLesson, importProgress }),
       loaded &&
         page !== "words" &&
+        page !== "speaking" &&
         h(GrammarView, {
           page,
           go: goPage,
@@ -1775,7 +1788,7 @@ function ToeicFlashcards() {
       React.createElement(
         "button",
         { onClick: resetAll, className: "mt-5 text-sm font-semibold text-rose-600 underline" },
-        confirmReset ? "Bấm lần nữa để xóa tất cả" : "Xóa tiến độ từ vựng và ngữ pháp",
+        confirmReset ? "Bấm lần nữa để xóa tiến độ học" : "Xóa tiến độ từ vựng, ngữ pháp và Speaking",
       ),
       React.createElement(
         "details",

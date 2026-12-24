@@ -4,3 +4,5 @@
 /local.properties
 **/build/
 *.iml
+Speaking-Private*.json
+*.m4a

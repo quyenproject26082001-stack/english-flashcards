@@ -84,6 +84,9 @@ const renderer = require("react-test-renderer");
     "grammar.js",
     "workplace.js",
     "grammar-ui.js",
+    "speaking.js",
+    "speaking-ipa.js",
+    "speaking-ui.js",
     "app.js",
   ]);
   await act(async () => {
@@ -350,6 +353,92 @@ const renderer = require("react-test-renderer");
   assert.equal(JSON.parse(saved).session.idx, 1);
   await act(async () => root.unmount());
   console.log("PASS v4: grammar self-assessment, progress, vocabulary switch, backup and resume");
+  const bank = run("Speaking");
+  assert.equal(bank.topics.length, 120);
+  assert.equal(new Set(bank.ids.map((k) => bank.item(k).prompt[0])).size, 1200);
+  const dict = run("SpeakingIPA");
+  for (const id of bank.ids) {
+    const q = bank.item(id);
+    assert.equal(q.answers.length, 3);
+    assert.ok(run("Grammar").index.has(q.tip[0]));
+    for (const [en, vi] of [q.prompt, ...q.answers.flat(), ...q.phrases]) {
+      assert.ok(en && vi && !en.includes("undefined"));
+      for (const w of en.toLowerCase().match(/[a-z]+(?:'[a-z]+)*/g) || [])
+        assert.ok(dict[w]?.[0] && dict[w][1], w);
+    }
+  }
+  assert.equal(new Set(bank.mock()).size, 12);
+  let profile = "{}",
+    media = "";
+  context.Event = class {
+    constructor(type) {
+      this.type = type;
+    }
+  };
+  window.dispatchEvent = (e) => events[e.type]?.();
+  window.SpeakingDevice = {
+    readProfile: () => profile,
+    writeProfile: (s) => {
+      profile = s;
+      return true;
+    },
+    hasTake: () => media === "saved",
+    audio: (action) => {
+      if (action === "record") media = "recording";
+      if (action === "stop" && media === "recording") media = "saved";
+      if (action === "delete") media = "deleted";
+      if (action === "play") media = "playing";
+      if (media) window.onTake?.(media);
+    },
+  };
+  await mount();
+  await click("Speaking");
+  await act(async () =>
+    window.receiveToeicBackup(
+      JSON.stringify({
+        format: "speaking-profile-v1",
+        answers: { "t10-0": [["A private sample.", "Một câu riêng."]] },
+      }),
+    ),
+  );
+  await click("Luyện hôm nay");
+  assert(JSON.stringify(root.toJSON()).includes("A private sample."));
+  await click("UK");
+  await click("▶ Cả đoạn");
+  assert.equal(accentUsed, "A private sample.UK");
+  await click("US");
+  await click("▶ Cả đoạn");
+  assert.equal(accentUsed, "A private sample.US");
+  await click("Ẩn 60%");
+  assert(!JSON.stringify(root.toJSON()).includes("A private sample."));
+  await click("Ghi âm");
+  assert.equal(media, "recording");
+  await act(async () =>
+    root.root
+      .findAllByType("button")
+      .find((n) => n.children.join("") === "Dừng")
+      .props.onClick(),
+  );
+  assert.equal(media, "saved");
+  await click("Xóa bản thu");
+  assert.equal(media, "deleted");
+  await click("☆ Lưu");
+  await click("Đã luyện →");
+  await flush();
+  assert.equal(JSON.parse(saved).speaking.practice["t10-0"].count, 1);
+  assert(!saved.includes("A private sample."));
+  await click("Xuất tiến độ");
+  assert(!backup.includes("A private sample."));
+  const g5 = run("parseToeicBackup(" + JSON.stringify(backup) + ")");
+  assert.equal(g5.speaking.stars[0], "t10-0");
+  assert.equal(g5.speaking.practice["t10-0"].count, 1);
+  await click("← Quay lại");
+  await click("Bắt đầu phỏng vấn");
+  await click("Đã trả lời →");
+  await click("Kết thúc");
+  assert(JSON.stringify(root.toJSON()).includes("Kết thúc phỏng vấn"));
+  await act(async () => root.unmount());
+  console.log("PASS v5: speaking content, IPA, profile isolation, accents, audio controls, mock, backup");
   process.exit(0);
 })().catch((e) => {
   console.error(e);

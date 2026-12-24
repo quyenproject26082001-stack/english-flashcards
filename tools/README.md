@@ -1,4 +1,14 @@
-# Kiểm tra English Flashcards 3.0
+# Kiểm tra English Flashcards 5.0
+
+## Speaking Part 1
+
+- Chạy `node tools/test.cjs` và `node tools/grammar-test.cjs` ở gốc dự án. Dùng Gradle để chạy assembleDebug và lintDebug.
+- Mỗi chủ đề có một câu mở đầu, sau đó là câu hỏi tiếp nối riêng hoặc biến thể theo khung. Giữ nguyên thứ tự chủ đề trong speaking.js để đảm bảo mã câu ổn định. Ba mức gợi ý giúp phát triển ý. Phần tự đánh giá không dự báo điểm thi.
+- Tệp speaking-ipa.js đã đóng gói cả hai giọng. Để tạo lại, chạy `node tools/speaking-ipa.cjs <thư-mục-nguồn>` với en_UK.txt, en_US.txt và ipa-license của ipa-dict cùng phon/package/dist/phonemizer.js. IPA là phiên âm theo từng từ. Dùng giọng TTS ngoại tuyến đã cài trên máy để nghe cả câu.
+- Nhập JSON riêng từ mục Speaking. Ví dụ tối thiểu `{"format":"speaking-profile-v1","answers":{"t10-0":[["I work in a shop.","Mình làm ở cửa hàng."]]}}`. Mỗi câu hỏi nhận tối đa 8 cặp Anh–Việt. Giữ tệp riêng ngoài kho mã. Khi nhập lại chỉ những câu trùng mã bị ghi đè.
+- Quyền micro chỉ cần khi ghi âm. Trên điện thoại, thử từ chối rồi cấp quyền, thu và phát lại, chuyển ứng dụng khi đang thu, kiểm tra giới hạn 90 giây và xóa bản thu. Hồ sơ và tối đa 30 tệp M4A nằm trong noBackupFilesDir. Gỡ ứng dụng sẽ xóa chúng. Sao lưu tiến độ có số lượt, lần luyện cuối và dấu sao, không chứa hồ sơ hay âm thanh.
+
+## Kiểm tra tương thích các phiên bản trước
 
 Chạy từ thư mục gốc của project với Node.js và hai thư viện react và react-test-renderer cùng phiên bản 18.3.1.
 

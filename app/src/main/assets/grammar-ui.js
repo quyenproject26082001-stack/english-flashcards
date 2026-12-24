@@ -760,6 +760,7 @@ function EnglishNav({ page, go }) {
       ["home", "Hôm nay"],
       ["words", "Từ vựng"],
       ["grammar", "Ngữ pháp"],
+      ["speaking", "Speaking"],
       ["practice", "Luyện tập"],
       ["stats", "Thống kê"],
     ].map(([k, title]) =>

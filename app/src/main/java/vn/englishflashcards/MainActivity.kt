@@ -31,6 +31,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+    private val speaking by lazy {
+        SpeakingBridge(this) { status ->
+            if (!isDestroyed) cards.evaluateJavascript("window.onTake?.('" + status + "')", null)
+        }
+    }
     private lateinit var cards: WebView
     private lateinit var progress: AtomicFile
     private val progressLock = Any()
@@ -67,6 +72,7 @@ class MainActivity : Activity() {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.blockNetworkLoads = true
+            addJavascriptInterface(speaking, "SpeakingDevice")
             addJavascriptInterface(FlashcardBridge(), "ToeicAndroid")
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
@@ -326,7 +332,22 @@ class MainActivity : Activity() {
         synchronized(speechLock) { speech?.stop() }
     }
 
+    override fun onResume() {
+        super.onResume()
+        speaking.active = true
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 31) {
+            val status = if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) "ready" else "denied"
+            cards.evaluateJavascript("window.onTake?.('" + status + "')", null)
+        }
+    }
+
     override fun onPause() {
+        speaking.active = false
+        speaking.stop()
         cards.evaluateJavascript("window.dispatchEvent(new Event('toeic-flush'))", null)
         stopSpeaking()
         super.onPause()
@@ -351,7 +372,7 @@ class MainActivity : Activity() {
     private companion object {
         const val ASSET_ROOT = "https://appassets.androidplatform.net/assets/"
         const val PAGE_URL = ASSET_ROOT + "index.html"
-        val LOCAL_RESOURCES = setOf("original.js", "vocabulary.js", "alignment.js", "coach.js", "study.js", "curriculum.js", "grammar.js", "workplace.js", "grammar-ui.js", "grammar.css", "app.js", "study.css")
+        val LOCAL_RESOURCES = setOf("original.js", "vocabulary.js", "alignment.js", "coach.js", "study.js", "curriculum.js", "grammar.js", "workplace.js", "grammar-ui.js", "grammar.css", "speaking.js", "speaking-ipa.js", "speaking-ui.js", "speaking.css", "app.js", "study.css")
             .map { ASSET_ROOT + it }
             .toSet()
         const val IMPORT_REQUEST = 1
