@@ -1,0 +1,20 @@
+.vc{font:14px/1.4 system-ui,sans-serif;color:#24314c;margin:0 0 12px}
+.vc button,.vc input{display:block;text-align:left;min-width:0;min-height:44px;border:1px solid #dbe1f5;border-radius:12px;padding:10px 12px;background:white;width:100%;color:#253364;overflow-wrap:anywhere}
+.vc input{font-size:16px;margin:6px 0}
+.vc-tabs,.vc-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.vc-tabs button{text-align:center}
+.vc-tabs [aria-pressed=true]{background:#4338ca;color:white;border-color:#4338ca}
+.vc span,.vc small{display:block;font-size:12px;opacity:.86;margin-top:3px}
+.vc strong{font-size:15px;font-weight:700}
+.vc .vc-open,.vc .vc-jump{margin:7px 0;text-align:center;font-size:14px;font-weight:650;background:#eef2ff;color:#3730a3}
+.vc-panel{background:white;border:1px solid #dde4f4;border-radius:16px;margin-top:8px;padding:8px}
+.vc h3{font-size:16px;font-weight:700;padding:4px}
+.vc p{font-size:12px;color:#556581;padding:5px 3px}
+.vc-head{display:flex;justify-content:space-between;align-items:center}
+.vc .vc-back{width:auto;border:0;font-weight:700;min-height:40px;padding:6px;color:#4338ca}
+.vc-scroll,.vc-grid{max-height:45vh;overflow-y:auto;overscroll-behavior:contain;padding:2px}
+.vc-scroll button{margin:5px 0}
+.vc progress{width:100%;display:block;height:6px;accent-color:#0d9488;margin:7px 0 2px}
+.vc button.vc-done{background:#ecfdf5;color:#065f46}
+.vc button.vc-active{border-color:#4338ca;background:#eef2ff}
+.vc p.vc-location{color:#4338ca;text-align:center;font-weight:600}

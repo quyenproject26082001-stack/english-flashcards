@@ -1,9 +1,17 @@
-# Kiểm tra English Flashcards 5.0
+# Kiểm tra English Flashcards 5.1
+
+## Từ vựng
+
+Hai lộ trình tham chiếu cùng mã thẻ. Mỗi mã xuất hiện một lần trong mỗi lộ trình. Mỗi nhóm học có tối đa 20 thẻ. Nếu cấp độ hoặc chủ đề còn dư, nhóm cuối ngắn hơn. Kết quả, lịch ôn, lịch sử và số lần đúng sai đều dùng mã thẻ gốc. Có thể tiếp tục phiên học trước bản 5.1.
+
+Chạy node tools/vocab-map.cjs với đối số là đường dẫn thư mục dữ liệu gồm freq.txt, common.txt, package/dict/data.noun, data.verb, data.adj và data.adv. File vocab-map.js đã được đóng gói sẵn nên không cần tạo lại khi build. Thứ tự ALL phải được giữ nguyên. 8.723 thẻ có mức cũ và 16.277 thẻ dùng mức gợi ý dựa trên từ gốc, thứ hạng tần suất và cấu trúc cụm. Các mức ước tính không thay đổi nhãn gốc hoặc ngân hàng kiểm tra phân mức. Chủ đề là nhãn học chính được chọn theo nhóm gốc, từ khóa Anh–Việt và loại nghĩa WordNet. Từ đa nghĩa có thể cần hiệu chỉnh thủ công.
+
+
 
 ## Speaking Part 1
 
 - Chạy `node tools/test.cjs` và `node tools/grammar-test.cjs` ở gốc dự án. Dùng Gradle để chạy assembleDebug và lintDebug.
-- Mỗi chủ đề có một câu mở đầu, sau đó là câu hỏi tiếp nối riêng hoặc biến thể theo khung. Giữ nguyên thứ tự chủ đề trong speaking.js để đảm bảo mã câu ổn định. Ba mức gợi ý giúp phát triển ý. Phần tự đánh giá không dự báo điểm thi.
+- Mỗi chủ đề có một câu mở đầu, sau đó là chín câu hỏi viết theo ngữ cảnh. Ba độ dài có thể dùng chung một ý và các câu liên quan có thể cùng kể một sự việc. Trong speaking.js, dấu ~ đánh dấu chi tiết có thể lược bớt. Các dòng có ba cặp câu trả lời được mở rộng theo từng câu. Giữ nguyên thứ tự chủ đề trong speaking.js để đảm bảo mã câu ổn định. Ba mức gợi ý giúp phát triển ý. Phần tự đánh giá không dự báo điểm thi.
 - Tệp speaking-ipa.js đã đóng gói cả hai giọng. Để tạo lại, chạy `node tools/speaking-ipa.cjs <thư-mục-nguồn>` với en_UK.txt, en_US.txt và ipa-license của ipa-dict cùng phon/package/dist/phonemizer.js. IPA là phiên âm theo từng từ. Dùng giọng TTS ngoại tuyến đã cài trên máy để nghe cả câu.
 - Nhập JSON riêng từ mục Speaking. Ví dụ tối thiểu `{"format":"speaking-profile-v1","answers":{"t10-0":[["I work in a shop.","Mình làm ở cửa hàng."]]}}`. Mỗi câu hỏi nhận tối đa 8 cặp Anh–Việt. Giữ tệp riêng ngoài kho mã. Khi nhập lại chỉ những câu trùng mã bị ghi đè.
 - Quyền micro chỉ cần khi ghi âm. Trên điện thoại, thử từ chối rồi cấp quyền, thu và phát lại, chuyển ứng dụng khi đang thu, kiểm tra giới hạn 90 giây và xóa bản thu. Hồ sơ và tối đa 30 tệp M4A nằm trong noBackupFilesDir. Gỡ ứng dụng sẽ xóa chúng. Sao lưu tiến độ có số lượt, lần luyện cuối và dấu sao, không chứa hồ sơ hay âm thanh.

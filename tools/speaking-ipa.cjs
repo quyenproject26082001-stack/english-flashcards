@@ -17,7 +17,7 @@ add(
   "festivals temples cultures history religions Buddhist Catholic Christian Muslim languages landscapes students employees professionals companies applications phones screens updates devices instruments activities friends relatives parents brothers sisters partners choices careers results experiences feelings plans those these we're they've who's family's friend's mother's father's",
 );
 add(
-  "gives offers seems keeps sounds needs comes looks remembers feels plays breaks thinks wants does goes tries studies learning losing aiming needing expressing recognising listening finding working travelling preparing competing",
+  "gives offers seems keeps sounds needs comes looks remembers feels plays breaks thinks wants does goes tries studies learning losing aiming needing expressing recognising listening finding working travelling preparing competing enjoying enjoyed depending speaking pronounced learning learned preparing",
 );
 for (const id of model.ids) {
   const q = model.item(id);

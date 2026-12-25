@@ -87,6 +87,8 @@ const renderer = require("react-test-renderer");
     "speaking.js",
     "speaking-ipa.js",
     "speaking-ui.js",
+    "vocab-map.js",
+    "vocab.js",
     "app.js",
   ]);
   await act(async () => {
@@ -283,11 +285,30 @@ const renderer = require("react-test-renderer");
   assert.equal(spoken, cards[0].ex);
   await answer(spoken.toLowerCase().replace(".", ""));
   assert.deepEqual(JSON.parse(saved).scores["0-0"], [1, 0, 1]);
-  await click("TOEIC nâng cao");
-  await flush();
-  const toeic = JSON.parse(saved).session;
-  assert.equal(toeic.cat, -110);
-  assert(toeic.deck.length >= 300 && toeic.deck.every((id) => byId[id].toeic));
+  const vocab = run("Vocab");
+  assert.equal(vocab.lists.length, 2);
+  for (const path of vocab.lists) {
+    const seen = new Set();
+    for (const list of path) {
+      for (const [i, g] of list.groups.entries()) {
+        assert(g.ids.length > 0 && g.ids.length <= 20);
+        if (i < list.groups.length - 1) assert.equal(g.ids.length, 20);
+        for (const id of g.ids) {
+          assert(!seen.has(id));
+          assert(vocab.places.get(id).units.includes(g.key));
+          seen.add(id);
+        }
+      }
+    }
+    assert.equal(seen.size, 25000);
+    assert.equal(
+      path.reduce((n, l) => n + l.estimated, 0),
+      16277,
+    );
+  }
+  assert(cards.every((c) => !c.level || vocab.at(c).level === c.level));
+  assert(!JSON.stringify(root.toJSON()).includes("TOEIC nâng cao"));
+  console.log("PASS two vocabulary paths, each covers all 25,000 IDs exactly once in packs of up to 20");
   for (const lvl of ["A1", "A2", "B1", "B2", "C1", "C2"]) {
     await click(lvl);
     await flush();
@@ -318,7 +339,7 @@ const renderer = require("react-test-renderer");
   assert(JSON.stringify(root.toJSON()).includes("19 / 20"));
   await act(async () => root.unmount());
   console.log(
-    "PASS v3: dictation, adaptive practice, TOEIC, all levels, score after relaunch, backup and data audit",
+    "PASS v3: dictation, adaptive practice, all levels, score after relaunch, backup and data audit",
   );
   saved = JSON.stringify({
     res: { "0-1": "r" },
@@ -368,6 +389,19 @@ const renderer = require("react-test-renderer");
     }
   }
   assert.equal(new Set(bank.mock()).size, 12);
+  const versions = bank.ids.flatMap((k) => bank.item(k).answers.map((a) => a.map((p) => p[0]).join(" ")));
+  assert.equal(new Set(versions).size, 3600);
+  for (const v of versions) {
+    assert(!v.includes("~") && !v.includes("undefined"));
+    assert.equal(bank.pauses(v).replaceAll(" / ", " "), v);
+  }
+  for (const entry of vocab.groups.values()) {
+    const restored = run(
+      "restoreStudySession(" + JSON.stringify({ deck: entry.ids, cat: entry.key, idx: 1 }) + ")",
+    );
+    assert.deepEqual(Array.from(restored.deck), Array.from(entry.ids));
+    assert.equal(restored.cat, entry.key);
+  }
   let profile = "{}",
     media = "";
   context.Event = class {

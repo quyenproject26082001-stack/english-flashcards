@@ -28,6 +28,7 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
   const [checks, check] = useState([]);
   const [translation, translate] = useState(true);
   const [ipa, phonetic] = useState(true);
+  const [rhythm, showRhythm] = useState(false);
   const patch = (data) => update((prev) => ({ ...prev, ...data }));
   const stars = state.stars,
     done = state.practice;
@@ -301,7 +302,7 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
         Speaking.groups.map((g, i) => h("option", { key: g, value: i }, g)),
       ),
       note(
-        "Mỗi câu có 3 mức gợi ý dùng chung khung diễn đạt. Hãy đổi chi tiết cho đúng với bạn. Ứng dụng không chấm band.",
+        "Mỗi câu có 3 mức phát triển ý. Hãy chọn cách nói hợp với mình và thay chi tiết bằng trải nghiệm thật. Ứng dụng không chấm band.",
       ),
       !shown.length && note("Không tìm thấy chủ đề phù hợp."),
       h(
@@ -343,6 +344,9 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
           (w) =>
             SpeakingIPA[w]?.[state.accent === "UK" ? 0 : 1] ||
             grammarLexicon.get(w)?.detail?.[state.accent.toLowerCase()] ||
+            (w.endsWith("'s") && /[aeiou]$/.test(w.slice(0, -2)) && SpeakingIPA[w.slice(0, -2)]
+              ? SpeakingIPA[w.slice(0, -2)][state.accent === "UK" ? 0 : 1] + "z"
+              : "") ||
             "…",
         )
         .join(" ") +
@@ -369,7 +373,7 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
     return h(
       "div",
       { key: k, className: "sp-line" },
-      h("strong", null, hidden ? mask(text) : text),
+      h("strong", null, hidden ? mask(text) : rhythm || stage === 1 ? Speaking.pauses(text) : text),
       !hidden && ipa && h("p", { className: "sp-ipa" }, transcribe(text)),
       !hidden && translation && vi && h("p", null, vi),
       row(
@@ -378,7 +382,7 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
       ),
     );
   }
-  const [lesson, tip, phrase, fix] = q.tip;
+  const [lesson, tip, phrase, fix] = Speaking.coach(full);
   const links = new Set([
     lesson,
     ...grammarLinks
@@ -435,11 +439,15 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
         }),
         b("Dừng đọc", stopSpeaking),
         !start && b("Dịch", () => translate(!translation), translation ? "chosen" : ""),
+        !start && b("Nhịp", () => showRhythm(!rhythm), rhythm ? "chosen" : ""),
         !start && b("IPA", () => phonetic(!ipa), ipa ? "chosen" : ""),
       ),
       start
         ? h("div", null, h("h2", null, q.prompt[0]), sound(q.prompt[0], "▶ Câu hỏi"))
         : sentence(q.prompt, -1),
+      !start &&
+        (rhythm || stage === 1) &&
+        note("Dấu / gợi ý chỗ tách ý. Đọc liền trong từng cụm, không cần dừng ở mọi dấu."),
       !start &&
         ipa &&
         note("IPA tham khảo theo từng từ, chưa thể hiện nối âm. Dấu … chỉ từ chưa có phiên âm."),

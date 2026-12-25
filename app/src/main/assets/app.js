@@ -7,7 +7,7 @@ const CEFR_LEVELS = {
   C2: { label: "C2 · Thành thạo", color: "bg-fuchsia-100 text-fuchsia-800" },
 };
 function LevelBadge({ card, inverse = false }) {
-  const info = CEFR_LEVELS[card.level];
+  const info = CEFR_LEVELS[Vocab.at(card).level];
   return React.createElement(
     "span",
     {
@@ -19,7 +19,14 @@ function LevelBadge({ card, inverse = false }) {
         : "Mục này chưa có dữ liệu CEFR đối chiếu.",
     },
     info
-      ? info.label + (card.legacyLevel ? " · bộ gốc" : card.ratedPos ? " · " + card.ratedPos : "")
+      ? info.label +
+          (Vocab.at(card).estimated
+            ? " · ước tính"
+            : card.legacyLevel
+              ? " · bộ gốc"
+              : card.ratedPos
+                ? " · " + card.ratedPos
+                : "")
       : "Chưa phân mức",
   );
 }
@@ -189,7 +196,9 @@ const searchText = (s) =>
     .trim();
 const SEARCH_INDEX = ALL.map((c) => ({
   id: c.id,
-  text: searchText(c.w + " " + c.m + " " + (c.forms || []).join(" ") + " " + CATS[c.cat]),
+  text: searchText(
+    c.w + " " + c.m + " " + (c.forms || []).join(" ") + " " + Vocab.at(c).topic + " " + Vocab.at(c).level,
+  ),
 }));
 const matchesSearch = (text, query) =>
   searchText(query)
@@ -197,6 +206,7 @@ const matchesSearch = (text, query) =>
     .filter(Boolean)
     .every((part) => text.includes(part));
 const validCategory = (c) =>
+  Vocab.groups.has(c) ||
   c === -1 ||
   (Number.isInteger(c) && Object.hasOwn(levelNames, c)) ||
   BATCHES.some((b) => b.value === c) ||
@@ -344,10 +354,10 @@ function ToeicFlashcards() {
     setGrammar((g) => ({ ...g, level: lesson.level }));
     goPage("lesson");
   };
-  const [cat, setCat] = useState(-1);
+  const [cat, setCat] = useState(Vocab.first.key);
   const [mixed, setMixed] = useState(false);
   const [mode, setMode] = useState("all");
-  const [deck, setDeck] = useState(() => ALL.map((c) => c.id));
+  const [deck, setDeck] = useState(() => Vocab.first.ids.slice());
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [res, setRes] = useState({});
@@ -361,6 +371,7 @@ function ToeicFlashcards() {
   const [searchQuery, setSearchQuery] = useState("");
   const [audioMsg, setAudioMsg] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [wordView, setWordView] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sheet, setSheet] = useState(null);
   const [saveMsg, setSaveMsg] = useState("");
@@ -395,6 +406,7 @@ function ToeicFlashcards() {
         const session = restoreStudySession(d.session);
         if (session) {
           setCat(session.cat);
+          setWordView(Vocab.groups.get(session.cat)?.list.path || 0);
           setMixed(session.mixed);
           setDeck(session.deck);
           setIdx(session.idx);
@@ -571,7 +583,9 @@ function ToeicFlashcards() {
     setMode("all");
     setQuizInput("");
     setQuizResult(null);
-    setDeck(ALL.filter((x) => matchesCategory(x, cat)).map((x) => x.id));
+    setDeck(
+      Vocab.groups.get(cat)?.ids.slice() || ALL.filter((x) => matchesCategory(x, cat)).map((x) => x.id),
+    );
     setIdx(0);
     setFlipped(false);
   };
@@ -596,6 +610,8 @@ function ToeicFlashcards() {
       }
     });
     const of = (v) => {
+      const g = Vocab.groups.get(v);
+      if (g) return { t: g.ids.length, r: g.ids.filter((id) => res[id] === "r").length };
       if (levelNames[v]) return levelStats[v];
       if (v === -1) return { r: allR, t: ALL.length };
       const b = BATCHES.find((x) => x.value === v);
@@ -606,11 +622,17 @@ function ToeicFlashcards() {
     return { of };
   }, [res]);
   const nameOf = (v) =>
-    v === -1
+    Vocab.groups.get(v)?.name ||
+    (v === -1
       ? "Tất cả chủ đề"
-      : levelNames[v] || BATCHES.find((x) => x.value === v)?.label || cleanName(CATS[v]);
+      : levelNames[v] || BATCHES.find((x) => x.value === v)?.label || cleanName(CATS[v]));
   const cur = stat.of(cat);
-  const wrongIds = useMemo(() => ALL.filter((c) => res[c.id] === "w").map((c) => c.id), [res]);
+  const unit = Vocab.groups.get(cat);
+  const following = unit?.list.groups[unit.unit];
+  const wrongIds = useMemo(
+    () => (unit?.ids || ALL.map((c) => c.id)).filter((id) => res[id] === "w"),
+    [res, unit],
+  );
   const rightCount = Object.values(res).filter((v) => v === "r").length;
   const done = idx >= deck.length;
   const card = done ? null : BY_ID[deck[idx]];
@@ -652,6 +674,10 @@ function ToeicFlashcards() {
       : m === "due"
         ? dueCards(schedule, c, Date.now())
         : ALL.filter((x) => matchesCategory(x, c) && keep(x)).map((x) => x.id);
+    if (Vocab.groups.has(c) && !["plan", "weak", "due", "test"].includes(m)) {
+      const kept = new Set(pool);
+      pool = Vocab.groups.get(c).ids.filter((id) => kept.has(id));
+    }
     if (mix && m !== "due") pool = shuffle(pool);
     setMode(m);
     setCat(c);
@@ -666,9 +692,10 @@ function ToeicFlashcards() {
     const chosen = BY_ID[id];
     if (!chosen) return;
     stopSpeaking();
-    const pool = ALL.filter((x) => x.cat === chosen.cat).map((x) => x.id);
+    const key = Vocab.at(chosen).units[wordView];
+    const pool = Vocab.groups.get(key).ids.slice();
     setMode(studyMode === "quiz" ? "quiz" : "all");
-    setCat(chosen.cat);
+    setCat(key);
     setMixed(false);
     setDeck(pool);
     setIdx(pool.indexOf(id));
@@ -757,7 +784,7 @@ function ToeicFlashcards() {
       React.createElement(
         "p",
         { className: "text-xs text-slate-500 mt-1 mb-2" },
-        "5.0 · 25.000 thẻ · Ngữ pháp · Speaking",
+        "5.1 · 25.000 thẻ · Ngữ pháp · Speaking",
       ),
       React.createElement(
         "div",
@@ -789,7 +816,9 @@ function ToeicFlashcards() {
         ),
       ),
       loaded && h(EnglishNav, { page, go: goPage }),
-      loaded && page === "speaking" && h(SpeakingView, { state: speaking, update: setSpeaking, openLesson, importProgress }),
+      loaded &&
+        page === "speaking" &&
+        h(SpeakingView, { state: speaking, update: setSpeaking, openLesson, importProgress }),
       loaded &&
         page !== "words" &&
         page !== "speaking" &&
@@ -807,6 +836,20 @@ function ToeicFlashcards() {
         h(
           React.Fragment,
           null,
+          h(VocabPicker, {
+            cat,
+            res,
+            open: pickerOpen,
+            toggle: setPickerOpen,
+            query: searchQuery,
+            search: setSearchQuery,
+            results: searchResults,
+            choose: setSheet,
+            view: wordView,
+            setView: setWordView,
+            openCard,
+            currentId: currentCardId,
+          }),
           React.createElement(
             "button",
             {
@@ -897,7 +940,7 @@ function ToeicFlashcards() {
                       React.createElement(
                         "span",
                         { className: "block text-[11px] text-slate-400 mt-1" },
-                        cleanName(CATS[c.cat]),
+                        Vocab.at(c).topic,
                         " \xB7 ",
                         historyTime(e.at),
                       ),
@@ -912,39 +955,6 @@ function ToeicFlashcards() {
               ),
             ),
           (() => {
-            const row = (v, name) => {
-              const s = stat.of(v);
-              const full = s.t > 0 && s.r === s.t;
-              return React.createElement(
-                "button",
-                {
-                  key: v,
-                  onClick: () => setSheet(v),
-                  className: `w-full text-left rounded-xl px-3 py-2.5 mb-1 flex items-center gap-3 ${v === cat ? "bg-indigo-50 ring-1 ring-indigo-200" : "active:bg-slate-100"}`,
-                },
-                React.createElement(
-                  "div",
-                  { className: "flex-1 min-w-0" },
-                  React.createElement("div", { className: "text-sm font-medium truncate" }, name),
-                  React.createElement(
-                    "div",
-                    { className: "h-1 rounded-full bg-slate-100 mt-1.5 overflow-hidden" },
-                    React.createElement("div", {
-                      className: `h-full ${full ? "bg-emerald-500" : "bg-indigo-500"}`,
-                      style: { width: `${s.t ? (s.r / s.t) * 100 : 0}%` },
-                    }),
-                  ),
-                ),
-                React.createElement(
-                  "span",
-                  {
-                    className: `text-sm font-bold tabular-nums shrink-0 ${full ? "text-emerald-600" : "text-slate-700"}`,
-                  },
-                  s.r,
-                  React.createElement("span", { className: "text-slate-400 font-medium" }, "/", s.t),
-                ),
-              );
-            };
             return React.createElement(
               React.Fragment,
               null,
@@ -954,7 +964,10 @@ function ToeicFlashcards() {
                 React.createElement(
                   "button",
                   {
-                    onClick: () => setPickerOpen((o) => !o),
+                    onClick: () => {
+                      setPickerOpen((o) => !o);
+                      if (!pickerOpen) gmMove();
+                    },
                     className:
                       "flex-1 min-w-0 rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2 text-left",
                   },
@@ -967,7 +980,7 @@ function ToeicFlashcards() {
                       React.createElement(
                         "div",
                         { className: "text-[11px] text-slate-400" },
-                        "Ch\u1EE7 \u0111\u1EC1 \xB7 ",
+                        "Nhóm học · ",
                         MODE_LABEL[mode],
                       ),
                       React.createElement(
@@ -1024,126 +1037,7 @@ function ToeicFlashcards() {
                 " th\u1EBB",
               ),
               h(StudyTools, { schedule, scores, res, category: cat, start, mixed, loaded, mode }),
-              pickerOpen &&
-                React.createElement(
-                  "div",
-                  {
-                    className:
-                      "mb-3 rounded-2xl bg-white border border-slate-200 shadow-sm max-h-[55vh] overflow-y-auto p-2",
-                  },
-                  React.createElement(
-                    "div",
-                    { className: "sticky top-0 z-10 bg-white pb-2" },
-                    React.createElement(
-                      "label",
-                      { htmlFor: "topic-search", className: "block px-1 mb-1 text-xs text-slate-500" },
-                      "T\xECm ch\u1EE7 \u0111\u1EC1, t\u1EEB ti\u1EBFng Anh ho\u1EB7c ngh\u0129a ti\u1EBFng Vi\u1EC7t",
-                    ),
-                    React.createElement(
-                      "div",
-                      { className: "flex gap-2" },
-                      React.createElement("input", {
-                        id: "topic-search",
-                        type: "search",
-                        value: searchQuery,
-                        onChange: (e) => setSearchQuery(e.target.value),
-                        placeholder: "V\xED d\u1EE5: cong nghe, B2, promotion\u2026",
-                        className:
-                          "w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-base focus:border-indigo-500 outline-none",
-                      }),
-                      React.createElement(
-                        "button",
-                        {
-                          onClick: () => setSearchQuery(""),
-                          disabled: !searchQuery,
-                          "aria-label": "X\xF3a t\xECm ki\u1EBFm",
-                          className: "px-2 text-slate-500 disabled:opacity-30",
-                        },
-                        "\u2715",
-                      ),
-                    ),
-                  ),
-                  !searchText(searchQuery) && row(-1, "Tất cả chủ đề"),
-                  Object.entries(levelNames)
-                    .filter(([, label]) => matchesSearch(searchText(label), searchQuery))
-                    .map(([value, label]) => row(Number(value), label)),
-                  BATCHES.map((b) => {
-                    const s = stat.of(b.value);
-                    const batchMatch = matchesSearch(searchText(b.label), searchQuery);
-                    const categoryIds = CATS.slice(b.start, b.end)
-                      .map((_, k) => b.start + k)
-                      .filter(
-                        (ci) =>
-                          !searchText(searchQuery) ||
-                          batchMatch ||
-                          matchesSearch(searchText(CATS[ci]), searchQuery),
-                      );
-                    if (!categoryIds.length) return null;
-                    return React.createElement(
-                      "div",
-                      { key: b.value },
-                      React.createElement(
-                        "button",
-                        {
-                          onClick: () => setSheet(b.value),
-                          className:
-                            "w-full flex items-center justify-between px-2 pt-3 pb-1 text-left text-[11px] font-bold uppercase tracking-wide text-slate-400",
-                        },
-                        React.createElement("span", null, b.label),
-                        React.createElement("span", { className: "tabular-nums" }, s.r, "/", s.t),
-                      ),
-                      categoryIds.map((ci) => row(ci, cleanName(CATS[ci]))),
-                    );
-                  }),
-                  searchText(searchQuery) &&
-                    React.createElement(
-                      "div",
-                      { className: "border-t border-slate-100 mt-2 pt-2" },
-                      React.createElement(
-                        "p",
-                        { className: "px-2 py-1 text-xs font-semibold text-slate-500" },
-                        "T\u1EEB v\u1EF1ng \xB7 ",
-                        searchResults.length,
-                        " k\u1EBFt qu\u1EA3",
-                        searchResults.length > 30 ? " · hiển thị 30 mục đầu, nhập thêm để thu hẹp" : "",
-                      ),
-                      searchResults.length === 0 &&
-                        React.createElement(
-                          "p",
-                          { className: "p-3 text-sm text-slate-500" },
-                          "Kh\xF4ng c\xF3 t\u1EEB ph\xF9 h\u1EE3p. Th\u1EED t\u1EEB ng\u1EAFn h\u01A1n ho\u1EB7c t\xECm kh\xF4ng d\u1EA5u.",
-                        ),
-                      searchResults.slice(0, 30).map((c) =>
-                        React.createElement(
-                          "button",
-                          {
-                            key: c.id,
-                            onClick: () => openCard(c.id, mode),
-                            className: "w-full text-left rounded-xl p-3 hover:bg-indigo-50",
-                          },
-                          React.createElement(
-                            "span",
-                            { className: "block text-sm font-semibold" },
-                            c.w,
-                            " ",
-                            React.createElement(LevelBadge, { card: c }),
-                            " ",
-                            React.createElement("span", { className: "text-indigo-500" }, "\u2192"),
-                          ),
-                          React.createElement(
-                            "span",
-                            { className: "block text-xs text-slate-500 truncate" },
-                            c.m,
-                          ),
-                          React.createElement(
-                            "span",
-                            { className: "block text-[11px] text-slate-400 mt-1" },
-                            cleanName(CATS[c.cat]),
-                          ),
-                        ),
-                      ),
-                    ),
-                ),
+
               sheet !== null &&
                 (() => {
                   const s = stat.of(sheet);
@@ -1157,6 +1051,7 @@ function ToeicFlashcards() {
                           start(m, sheet, m === "both" ? true : mixed);
                           setSheet(null);
                           setPickerOpen(false);
+                          gmMove();
                         },
                         className: `w-full flex items-center justify-between rounded-2xl px-4 py-3.5 font-semibold disabled:opacity-40 ${cls}`,
                       },
@@ -1213,6 +1108,7 @@ function ToeicFlashcards() {
                       React.createElement(
                         "div",
                         { className: "flex flex-col gap-2" },
+                        opt("all", "Học cả nhóm", s.t, "bg-indigo-100 text-indigo-800"),
                         opt("new", "Học từ chưa nhớ", left, "bg-rose-100 text-rose-700"),
                         opt("known", "Ôn từ đã nhớ", s.r, "bg-emerald-100 text-emerald-700"),
                         opt("both", "Trộn cả hai", s.t, "bg-indigo-600 text-white"),
@@ -1300,7 +1196,19 @@ function ToeicFlashcards() {
                       ),
                   React.createElement(
                     "div",
-                    { className: "flex gap-2 justify-center" },
+                    { className: "flex gap-2 justify-center", style: { flexWrap: "wrap" } },
+                    following &&
+                      h(
+                        "button",
+                        {
+                          className: btn + " bg-indigo-600 text-white",
+                          onClick: () => {
+                            start("all", following.key, false);
+                            gmMove();
+                          },
+                        },
+                        "Nhóm tiếp theo →",
+                      ),
                     React.createElement(
                       "button",
                       {
@@ -1332,7 +1240,7 @@ function ToeicFlashcards() {
                           React.createElement(
                             "button",
                             {
-                              onClick: () => start("wrong", -1, mixed),
+                              onClick: () => start("wrong", unit ? cat : -1, mixed),
                               className: `${btn} bg-rose-600 text-white`,
                             },
                             "\xD4n c\xE2u sai",
@@ -1346,7 +1254,7 @@ function ToeicFlashcards() {
                     React.createElement(
                       "div",
                       { className: "flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-4" },
-                      React.createElement("span", null, CATS[card.cat]),
+                      React.createElement("span", null, Vocab.at(card).topic),
                       React.createElement(LevelBadge, { card: card }),
                     ),
                     h(ExercisePrompt, { card, mode, message: audioMsg, onMessage: setAudioMsg }),
@@ -1477,7 +1385,7 @@ function ToeicFlashcards() {
                           React.createElement(
                             "span",
                             { className: "text-xs text-slate-400 mb-3" },
-                            CATS[card.cat],
+                            Vocab.at(card).topic,
                           ),
                           React.createElement(
                             "span",
@@ -1802,7 +1710,7 @@ function ToeicFlashcards() {
         React.createElement(
           "p",
           { className: "mt-2" },
-          "Nh\xE3n tr\xECnh \u0111\u1ED9 tham kh\u1EA3o: A1 c\u01A1 b\u1EA3n \u2192 A2 s\u01A1 c\u1EA5p \u2192 B1 trung c\u1EA5p \u2192 B2 tr\xEAn trung c\u1EA5p \u2192 C1 n\xE2ng cao \u2192 C2 th\xE0nh th\u1EA1o. M\u1EE9c ghi tr\xEAn th\u1EBB l\xE0 m\u1EE9c \u0111\u1ED1i chi\u1EBFu c\u1EE7a m\u1EE5c t\u1EEB, kh\xF4ng ph\u1EA3i m\u1EE9c ri\xEAng cho m\u1ECDi ngh\u0129a. \u201CCh\u01B0a ph\xE2n m\u1EE9c\u201D ngh\u0129a l\xE0 ch\u01B0a c\xF3 d\u1EEF li\u1EC7u \u0111\u1ED1i chi\u1EBFu; kh\xF4ng t\u1EF1 hi\u1EC3u l\xE0 A1.",
+          "A1–C2 là mức tham khảo. Có 8.723 thẻ mang mức từ dữ liệu gốc và 16.277 thẻ được ghi rõ ước tính theo tần suất, từ gốc và độ dài cụm. Mỗi thẻ chỉ được tính một lần trong từng lộ trình.",
         ),
         React.createElement(
           "p",

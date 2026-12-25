@@ -21,6 +21,7 @@ const levelKeys = Object.fromEntries(
     .map(([key, label]) => [label.slice(-2), Number(key)]),
 );
 function matchesCategory(card, category) {
+  if(category>=100000)return Vocab.at(card).units.includes(category);
   if (category === -110) return card.toeic;
   return levelNames[category] ? levelKeys[card.level] === category : inCategory(card, category);
 }
@@ -221,6 +222,7 @@ function CardNotes({ card, entry, score, onMessage, message, openLesson }) {
     info.tip && h("p", { className: "coach-tip" }, info.tip),
     h("h2", null, card.displayWord),
     h(Pronunciation, { card, onMessage }),
+    !card.level && h("small",null,Vocab.at(card).level+" · ước tính theo tần suất và từ gốc"),
     card.level &&
       h(
         "small",

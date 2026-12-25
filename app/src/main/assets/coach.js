@@ -202,7 +202,7 @@ function LearningPanel({ category, start, scores, schedule, res, loaded, mode, n
       option("plan", "Học đề xuất · " + summary.plan, summary.plan),
       option("weak", "Hay quên · " + summary.weak, summary.weak),
       option("dictation", "Chính tả · " + summary.dictation, summary.dictation),
-      option("all", "TOEIC nâng cao", true, -110),
+
     ),
     h(
       "p",
