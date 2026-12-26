@@ -1616,6 +1616,7 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
       }),
   );
   function item(id) {
+    if (extra.has(id)) return extra.get(id);
     const [i, j] = id.slice(1).split("-").map(Number);
     const t = topics[i];
     const [en, vi, a, b, c, d, e, f] = t.lines[j].split("|");
@@ -1628,6 +1629,7 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
       id,
       t,
       j,
+      part: 1,
       prompt: [en, vi],
       answers,
       tip: coach(full.map((p) => p[0]).join(" ")),
@@ -1656,7 +1658,125 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
       .join(" ");
   }
   const ids = topics.flatMap((t) => t.lines.map((_, j) => "t" + t.i + "-" + j));
-  const valid = new Set(ids);
+  const bands = ["5.0", "5.5", "6.0", "6.5", "7.0", "7.5", "8.0+"];
+  const selfChecks = [
+    [
+      "Trả lời đúng ý, không dừng quá lâu",
+      "Từ quen thuộc đủ để nói rõ ý",
+      "Nói trọn câu với thì phù hợp",
+      "Người nghe nhận ra các từ chính",
+    ],
+    [
+      "Nối các ý rõ ràng và có ví dụ",
+      "Biết diễn đạt lại khi thiếu từ",
+      "Phối hợp câu đơn và câu phức",
+      "Ngắt cụm hợp lý và dễ nghe",
+    ],
+    [
+      "Duy trì mạch ý kể cả khi tự sửa",
+      "Dùng cụm từ tự nhiên và diễn đạt lại linh hoạt",
+      "Dùng nhiều cấu trúc, thường xuyên nói câu chính xác",
+      "Nhấn trọng âm và thay đổi ngữ điệu để làm rõ ý",
+    ],
+    [
+      "Phát triển ý liền mạch, hiếm khi phải tìm từ",
+      "Dùng từ chính xác và linh hoạt khi đổi góc nhìn",
+      "Kiểm soát cấu trúc phức, chỉ mắc lỗi rải rác",
+      "Giữ nhịp và ngữ điệu tự nhiên, dễ hiểu xuyên suốt",
+    ],
+  ];
+  const goals = [
+    "Nói rõ ý chính bằng câu đơn. Thu lại và nghe xem người khác có nhận ra từ khóa không.",
+    "Thêm lý do bằng because hoặc so. Thử nối hai ý mà không dừng giữa cụm từ.",
+    "Phát triển ý bằng ví dụ cụ thể. Đổi cách nói nếu bạn chưa nhớ ra một từ.",
+    "Thử một mệnh đề với when, although hoặc which. Nghe lại và sửa thì của động từ.",
+    "Diễn đạt linh hoạt, dùng cụm từ đúng ngữ cảnh và kết hợp câu đơn với câu phức. Nhấn từ mang ý chính.",
+    "Nói lại bằng cách diễn đạt khác, giữ mạch ý khi tự sửa và dùng ngữ điệu để làm rõ sự tương phản.",
+    "Trả lời tự nhiên khi bị hỏi sâu. Chọn từ chính xác, thay đổi nhịp nói theo ý và tự kiểm tra các lỗi lặp lại.",
+  ];
+  // These are practice prompts, not predicted scores.
+  const drills = [
+    ["I usually …", "Dùng trạng từ chỉ tần suất trước động từ chính."],
+    ["… because …", "Nối ý với lý do bằng một mệnh đề có chủ ngữ và động từ."],
+    ["For instance, …", "Nêu ví dụ cụ thể sau nhận xét chung."],
+    ["…, which …", "Dùng mệnh đề quan hệ để bổ sung một chi tiết."],
+    ["What I find … is …", "Đặt thông tin muốn nhấn mạnh sau is. Đọc lại và nhấn vào thông tin đó."],
+    ["Although …, …", "Thừa nhận một ý rồi nêu điều tương phản, không thêm but vào cùng cấu trúc."],
+    ["Had I known …, I would have …", "Thử kể một kết quả khác nếu điều kiện trong quá khứ thay đổi."],
+  ];
+  const partGoals = [
+    "",
+    "Trả lời thẳng câu hỏi rồi chọn một chi tiết thật về bản thân.",
+    "Dùng bốn gợi ý để lập dàn ý. Kể thành một câu chuyện liền mạch trong 1–2 phút.",
+    "Nêu quan điểm, giải thích tác động đến một nhóm người và xét thêm một ngoại lệ.",
+  ];
+  const byPart = { 1: topics, 2: [], 3: [] };
+  const extra = new Map();
+  const splitPair = (line) => line.split("|");
+  for (const set of speakingSets) {
+    for (const part of [2, 3]) {
+      const base = topics[set.topic];
+      const t = { i: base.i, group: base.group, name: set.name || base.name, vi: set.vi || base.vi, ids: [] };
+      byPart[part].push(t);
+      const rows = part === 2 ? [set.story] : set.discussion;
+      rows.forEach((row, j) => {
+        const id = "p" + part + "-" + t.i + "-" + j;
+        t.ids.push(id);
+        let prompt,
+          answers,
+          points = [];
+        if (part === 2) {
+          prompt = set.cue;
+          points = set.points.map(splitPair);
+          const story = row.map(splitPair);
+          // Keep the resolution even in the shortest outline.
+          answers = [
+            [0, 1, 3, 4, 5, 7],
+            [0, 1, 2, 3, 4, 5, 7],
+            [0, 1, 2, 3, 4, 5, 6, 7],
+          ].map((indices) => indices.map((i) => story[i]));
+        } else {
+          const [en, vi, position, meaning, reason, why, example, detail, limit, contrast] = row.split("|");
+          prompt = [en, vi];
+          const response = [
+            [position, meaning],
+            [reason, why],
+            [example, detail],
+            [limit, contrast],
+          ];
+          answers = [response.slice(0, 2), response.slice(0, 3), response];
+        }
+        const phrases = part === 2 ? set.phrases : discussionPhrases[t.i][j].map(splitPair);
+        extra.set(id, { id, part, t, j, prompt, points, answers, phrases });
+      });
+    }
+  }
+  function topicIds(part, index) {
+    if (part === 1) return ids.slice(index * 10, index * 10 + 10);
+    return byPart[part].find((t) => t.i === index)?.ids || [];
+  }
+  const partIds = { 1: ids, 2: byPart[2].flatMap((t) => t.ids), 3: byPart[3].flatMap((t) => t.ids) };
+  const valid = new Set([...ids, ...extra.keys()]);
+  const reviewDays = [1, 3, 7, 21];
+  function reviewAfter(previous, now) {
+    const count = (previous?.count || 0) + 1;
+    if (previous && (!previous.due || previous.due > now)) return { ...previous, count, at: now };
+    const step = previous ? previous.step + 1 : 0;
+    if (step === reviewDays.length) return { count, at: now, step, due: 0 };
+    const delay = reviewDays[step] - (reviewDays[step - 1] || 0);
+    return { count, at: now, step, due: now + delay * 86400000 };
+  }
+  function dueFor(part, practice, now) {
+    return partIds[part]
+      .filter((id) => practice[id]?.due && practice[id].due <= now)
+      .sort((a, b) => practice[a].due - practice[b].due);
+  }
+  function timer(part, elapsed, single = false) {
+    if (part === 2 && elapsed < 60) return { label: "Chuẩn bị", left: 60 - elapsed };
+    const limit = part === 2 ? 180 : single ? (part === 1 ? 30 : 60) : 300;
+    return { label: part === 2 ? "Nói" : "Còn lại", left: Math.max(0, limit - elapsed) };
+  }
+
   function restore(d = {}) {
     const filter = (x) => (Array.isArray(x) ? [...new Set(x.filter((id) => valid.has(id)))] : []);
     const practice = {};
@@ -1667,11 +1787,20 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
         val.count > 0 &&
         Number.isFinite(val.at) &&
         val.at > 0 &&
-        val.at < 9e15
-      )
-        practice[key] = { count: val.count, at: val.at };
+        val.at <= 8640000000000000
+      ) {
+        const step =
+          Number.isInteger(val.step) && val.step >= 0 && val.step <= reviewDays.length ? val.step : 0;
+        const due =
+          Number.isSafeInteger(val.due) && val.due > 0 && val.due <= 8640000000000000
+            ? val.due
+            : val.at + 86400000;
+        practice[key] = { count: val.count, at: val.at, step, due: step === reviewDays.length ? 0 : due };
+      }
     }
     return {
+      part: [1, 2, 3].includes(d?.part) ? d.part : 1,
+      band: bands.includes(d?.band) ? d.band : "7.0",
       accent: d?.accent === "UK" ? "UK" : "US",
       stars: filter(d?.stars),
       last: valid.has(d?.last) ? d.last : null,
@@ -1735,5 +1864,30 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
       );
     });
   }
-  return { topics, groups, item, coach, pauses, ids, restore, profile, save, importProfile, mock };
+  return {
+    topics,
+    groups,
+    item,
+    coach,
+    pauses,
+    ids,
+    restore,
+    profile,
+    save,
+    importProfile,
+    mock,
+    bands,
+    goals,
+    selfChecks,
+    drills,
+    partGoals,
+    byPart,
+    partIds,
+    valid,
+    topicIds,
+    reviewAfter,
+    dueFor,
+    timer,
+    developerWork,
+  };
 })();

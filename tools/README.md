@@ -6,7 +6,18 @@ Hai lộ trình tham chiếu cùng mã thẻ. Mỗi mã xuất hiện một lầ
 
 Chạy node tools/vocab-map.cjs với đối số là đường dẫn thư mục dữ liệu gồm freq.txt, common.txt, package/dict/data.noun, data.verb, data.adj và data.adv. File vocab-map.js đã được đóng gói sẵn nên không cần tạo lại khi build. Thứ tự ALL phải được giữ nguyên. 8.723 thẻ có mức cũ và 16.277 thẻ dùng mức gợi ý dựa trên từ gốc, thứ hạng tần suất và cấu trúc cụm. Các mức ước tính không thay đổi nhãn gốc hoặc ngân hàng kiểm tra phân mức. Chủ đề là nhãn học chính được chọn theo nhóm gốc, từ khóa Anh–Việt và loại nghĩa WordNet. Từ đa nghĩa có thể cần hiệu chỉnh thủ công.
 
+## Hiểu bản chất từ
 
+Bộ học ngoại tuyến ghép 100 bài trong `meaning-bank.js` với 900 bài trong `meaning-contexts.js`. Mỗi từ có bốn ngữ cảnh. Một số ngữ cảnh minh họa cùng một nghĩa trong các kết hợp từ khác nhau. Phần liên tưởng dùng để ghi nhớ và có thể gộp những cách dùng khác nguồn gốc.
+
+Mỗi mục mới dùng một trong hai dạng dữ liệu sau.
+
+- `contexts` gồm bốn cặp [cụm hoặc câu tiếng Anh, bản dịch tiếng Việt]. Người học chọn bản dịch của cả ngữ cảnh.
+- `senses` gồm bốn mục có nghĩa, cụm cần đánh dấu, câu tiếng Anh và bản dịch. Dùng `tip` để thêm mẹo riêng cho bài có câu đầy đủ.
+
+Ví dụ được chọn lọc, biên tập và bổ sung từ [FVDP](https://www.informatik.uni-leipzig.de/~duc/Dict/) của Hồ Ngọc Đức và bộ thẻ có sẵn. Dạng từ lịch sử sử dụng [Etymological Wordnet của Gerard de Melo](https://www1.icsi.berkeley.edu/~demelo/etymwn/) qua [ety](https://github.com/jmsv/ety-python), từ đóng góp của cộng đồng [Wiktionary](https://en.wiktionary.org/) theo [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Dữ liệu đã được chọn lọc và Việt hóa tên ngôn ngữ. Một số mục đối chiếu thêm với Etymonline, gồm [quarter](https://www.etymonline.com/word/quarter) và [through](https://www.etymonline.com/word/through).
+
+Chạy `node tools/test.cjs` để kiểm tra liên kết thẻ, số ngữ cảnh, tìm kiếm và luyện tập. Bài kiểm tra tự động không đánh giá độ tự nhiên của bản dịch.
 
 ## Speaking Part 1
 

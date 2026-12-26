@@ -27,7 +27,7 @@ function matchesCategory(card, category) {
 }
 const h = React.createElement;
 const typedModes = new Set(["quiz", "listen", "reverse", "dictation", "test"]);
-const intervals = [1, 3, 7, 14, 30, 60, 120];
+
 function readSchedule(raw) {
   const result = Object.create(null);
   if (!raw || typeof raw !== "object") return result;
@@ -37,21 +37,236 @@ function readSchedule(raw) {
     if (
       Number.isInteger(stage) &&
       stage >= 0 &&
-      stage <= intervals.length &&
+      stage < milestones.length &&
       Number.isSafeInteger(due) &&
       due >= 0 &&
       due <= 8640000000000000
-    )
-      result[id] = [stage, due];
+    ) {
+      const first = entry[2];
+      const initialCheck =
+        stage === 0 && Number.isSafeInteger(first) && first >= 0 && [300000, 600000].includes(due - first);
+      result[id] = initialCheck ? [stage, due, first] : [stage, due];
+    }
   }
   return result;
 }
-function scheduleAfter(previous, correct, now) {
+// Milestones measured from the first rating when reviews happen on time.
+const milestones = [0, 1, 3, 7, 21, 45, 90, 180];
+const dayMs = 86400000;
+function scheduleAfter(previous, correct, now, rating = "normal", isNew = !previous) {
   if (!correct) return [0, now + 600000];
-  // Early practice does not advance the same card multiple times.
-  if (previous && previous[0] > 0 && previous[1] > now) return previous;
-  const stage = Math.min((previous?.[0] || 0) + 1, intervals.length);
-  return [stage, now + intervals[stage - 1] * 86400000];
+  const [stage, due, first] = previous || [0, 0];
+  if (due > now && (stage > 0 || first !== undefined)) return previous;
+  if (isNew && rating !== "easy") {
+    return [0, now + (rating === "hard" ? 300000 : 600000), now];
+  }
+  const last = milestones.length - 1;
+  // A hard answer repeats the current stage. An easy one skips the next check.
+  const advance = rating === "easy" && previous ? 2 : 1;
+  const next = Math.min(stage + advance, last);
+  const gap = stage === last ? 180 : milestones[next] - milestones[stage];
+  const delay = gap * dayMs - (first === undefined ? 0 : due - first);
+  if (rating === "hard") return [stage, now + Math.round(delay / 2)];
+  return [next, now + delay];
+}
+const dailyGoal = 20;
+function studyDate(time) {
+  const date = new Date(time);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+function readDaily(raw) {
+  const days = {};
+  for (const [key, row] of Object.entries(raw || {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || studyDate(key + "T12:00:00") !== key) continue;
+    if (!Array.isArray(row?.fresh) || !Array.isArray(row.reviewed)) continue;
+    const used = new Set();
+    const unique = (ids) =>
+      ids.filter((id) => {
+        if (typeof id !== "string" || !Object.hasOwn(BY_ID, id) || used.has(id)) return false;
+        used.add(id);
+        return true;
+      });
+    const fresh = unique(row.fresh);
+    const reviewed = unique(row.reviewed);
+    const { attempts, correct, seconds } = row;
+    if (!used.size || ![attempts, correct, seconds].every((n) => Number.isSafeInteger(n) && n >= 0)) continue;
+    if (attempts < used.size || correct > attempts) continue;
+    days[key] = { fresh, reviewed, attempts, correct, seconds };
+  }
+  return days;
+}
+function recordDay(days, key, id, isNew, ok, seconds) {
+  const row = days[key] || { fresh: [], reviewed: [], attempts: 0, correct: 0, seconds: 0 };
+  const updated = {
+    ...row,
+    attempts: row.attempts + 1,
+    correct: row.correct + Number(ok),
+    seconds: row.seconds + seconds,
+  };
+  if (!row.fresh.includes(id) && !row.reviewed.includes(id)) {
+    const field = isNew ? "fresh" : "reviewed";
+    updated[field] = [...row[field], id];
+  }
+  return { ...days, [key]: updated };
+}
+function studyStreak(days, today) {
+  const cursor = new Date(today + "T12:00:00");
+  if (!days[today]) cursor.setDate(cursor.getDate() - 1);
+  let count = 0;
+  while (days[studyDate(cursor)]) {
+    count++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return count;
+}
+function StudyCalendar({ days, today, openCard }) {
+  const [selected, select] = useState(today);
+  const date = new Date(selected + "T12:00:00");
+  const year = date.getFullYear(),
+    month = date.getMonth();
+  const first = new Date(year, month, 1);
+  const length = new Date(year, month + 1, 0).getDate();
+  const row = days[selected];
+  const entries = (label, ids) =>
+    ids.length > 0 &&
+    h(
+      "details",
+      null,
+      h("summary", null, label + " · " + ids.length),
+      h(
+        "div",
+        { className: "memory-words" },
+        ids.map((id) =>
+          h(
+            "button",
+            {
+              key: id,
+              onClick: (event) => {
+                event.currentTarget.closest(".memory > details").open = false;
+                openCard(id);
+              },
+            },
+            termOf(BY_ID[id]),
+          ),
+        ),
+      ),
+    );
+  const changeMonth = (step) => select(studyDate(new Date(year, month + step, 1)));
+  return h(
+    "div",
+    { className: "memory-month" },
+    h(
+      "div",
+      { className: "memory-row" },
+      h("button", { "aria-label": "Tháng trước", onClick: () => changeMonth(-1) }, "‹"),
+      h("strong", null, "Tháng " + (month + 1) + " / " + year),
+      h(
+        "button",
+        {
+          "aria-label": "Tháng sau",
+          disabled: selected.slice(0, 7) >= today.slice(0, 7),
+          onClick: () => changeMonth(1),
+        },
+        "›",
+      ),
+    ),
+    h(
+      "div",
+      { className: "memory-grid" },
+      ["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((label) => h("span", { key: label }, label)),
+      Array.from({ length }, (_, i) => {
+        const key = studyDate(new Date(year, month, i + 1));
+        const activity = days[key];
+        return h(
+          "button",
+          {
+            key,
+            disabled: key > today,
+            "aria-pressed": key === selected,
+            "aria-label":
+              key +
+              (activity ? ", " + activity.fresh.length + " mới, " + activity.reviewed.length + " ôn" : ""),
+            style: i === 0 ? { gridColumnStart: ((first.getDay() + 6) % 7) + 1 } : undefined,
+            className: !activity ? "" : activity.fresh.length >= dailyGoal ? "goal" : "studied",
+            onClick: () => select(key),
+          },
+          i + 1,
+        );
+      }),
+    ),
+    h("p", null, "Vàng · Có học　 Xanh · Đủ " + dailyGoal + " từ mới"),
+    h("strong", null, date.toLocaleDateString("vi-VN")),
+    row
+      ? h(
+          React.Fragment,
+          null,
+          h(
+            "p",
+            null,
+            row.correct +
+              "/" +
+              row.attempts +
+              " lượt đúng · " +
+              Math.round((row.correct * 100) / row.attempts) +
+              "% · " +
+              Math.floor(row.seconds / 60) +
+              " phút " +
+              (row.seconds % 60) +
+              " giây (ước tính)",
+          ),
+          entries("Từ mới", row.fresh),
+          entries("Ôn lại", row.reviewed),
+        )
+      : h("p", null, "Chưa có dữ liệu cho ngày này."),
+  );
+}
+function DailyStudy({ days, now, schedule, start, openCard, view, unit, scores, res }) {
+  const today = studyDate(now);
+  const row = days[today];
+  const fresh = row?.fresh.length || 0;
+  const due = useMemo(
+    () => Object.values(schedule).filter((entry) => entry[1] <= now).length,
+    [schedule, now],
+  );
+  const next = useMemo(() => {
+    if (fresh >= dailyGoal) return null;
+    const groups = Vocab.lists[view].flatMap((list) => list.groups);
+    const index = Math.max(0, groups.indexOf(unit));
+    for (let offset = 0; offset < groups.length; offset++) {
+      const group = groups[(index + offset) % groups.length];
+      const ids = group.ids.filter((id) => !res[id] && !scores[id] && !schedule[id]);
+      if (ids.length) return { group, ids: ids.slice(0, dailyGoal - fresh) };
+    }
+  }, [view, unit, res, scores, schedule, fresh]);
+  return h(
+    "section",
+    { className: "memory" },
+    h(
+      "details",
+      null,
+      h(
+        "summary",
+        null,
+        "Hôm nay · " + fresh + "/" + dailyGoal + " từ mới · " + (row?.reviewed.length || 0) + " đã ôn",
+        h("span", null, "Chuỗi " + studyStreak(days, today) + " ngày · Xem lịch"),
+      ),
+      h(StudyCalendar, { key: today, days, today, openCard }),
+    ),
+    h(
+      "div",
+      { className: "memory-actions" },
+      h("button", { disabled: !due, onClick: () => start("due", -1, false) }, "Ôn mọi nhóm · " + due),
+      h(
+        "button",
+        { disabled: !next, onClick: () => start("all", next.group.key, false, next.ids) },
+        fresh >= dailyGoal ? "Đã đạt mục tiêu" : next ? "Học " + next.ids.length + " từ mới" : "Đã học hết",
+      ),
+    ),
+  );
 }
 function dueCards(schedule, category, now) {
   return Object.keys(schedule)
@@ -66,7 +281,7 @@ function reviewTime(due) {
     minute: "2-digit",
   });
 }
-function StudyTools({ schedule, category, start, mixed, loaded, mode, scores, res }) {
+function useReviewClock() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const refresh = () => setNow(Date.now());
@@ -77,6 +292,9 @@ function StudyTools({ schedule, category, start, mixed, loaded, mode, scores, re
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
+  return now;
+}
+function StudyTools({ schedule, category, start, mixed, loaded, mode, scores, res, now }) {
   const { next, count } = useMemo(() => {
     let next = Infinity,
       count = 0;
@@ -217,7 +435,7 @@ function CardNotes({ card, entry, score, onMessage, message, openLesson }) {
     { className: "study-notes" },
     h("summary", null, "Tra cứu · " + mastery(score, entry)),
     score && h("p", null, score[0] + " đúng · " + score[1] + " sai · " + score[2] + " đúng liên tiếp"),
-    entry && h("small", null, "Bậc ôn " + entry[0] + " / " + intervals.length),
+    entry && h("small", null, "Bậc ôn " + entry[0] + " / " + (milestones.length - 1)),
     h(RelatedLessons, { card, openLesson }),
     info.tip && h("p", { className: "coach-tip" }, info.tip),
     h("h2", null, card.displayWord),

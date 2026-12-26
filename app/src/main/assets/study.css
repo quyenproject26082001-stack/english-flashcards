@@ -146,3 +146,54 @@
 .coach button:disabled { color: #64748b; background: #f1f5f9; }
 .coach-result, .coach-tip { background: #ecfdf5; color: #065f46; border-radius: 12px; margin: 10px 0; padding: 12px; }
 .coach-input { display: block; margin: 8px 0; overflow-wrap: anywhere; }
+
+.memory {
+    margin-bottom: 12px;
+    border: 1px solid #dbe1f5;
+    border-radius: 16px;
+    padding: 12px;
+    background: white;
+    font-size: 14px;
+    color: #24314c;
+}
+.memory summary { cursor: pointer; font-weight: 650; }
+.memory summary span { display: block; color: #4f46e5; font-size: 12px; margin-top: 3px; }
+.memory-actions, .memory-ratings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 10px;
+}
+.memory button, .memory-ratings button {
+    border-radius: 10px;
+    min-height: 44px;
+    padding: 6px;
+    font-size: 13px;
+    font-weight: 650;
+    background: #eef2ff;
+    color: #3730a3;
+}
+.memory-actions button:first-child { background: #4338ca; color: white; }
+.memory-actions button:disabled { background: #f1f5f9; color: #64748b; }
+.memory-month { margin-top: 8px; font-size: 13px; }
+.memory-row { display: flex; justify-content: space-between; align-items: center; }
+.memory-row button { font-size: 22px; width: 44px; }
+.memory-month button:disabled { opacity: .4; }
+.memory-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    text-align: center;
+    margin-top: 8px;
+}
+.memory-grid button { min-height: 34px; padding: 0; background: #f1f5f9; color: #475569; }
+.memory-grid .studied, .memory-ratings button:nth-child(2) { background: #fef3c7; color: #92400e; }
+.memory-grid .goal, .memory-ratings button:nth-child(3) { background: #d1fae5; color: #065f46; }
+.memory-grid [aria-pressed=true] { outline: 2px solid #4338ca; }
+.memory-month p { color: #475569; margin: 8px 0; }
+.memory-month summary { padding: 6px 0; }
+.memory-words { display: flex; flex-wrap: wrap; gap: 5px; }
+.memory-ratings button:first-child { background: #ffe4e6; color: #be123c; }
+@media (min-width: 420px) {
+    .memory-ratings { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

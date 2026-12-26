@@ -332,9 +332,11 @@ function parseToeicBackup(text) {
     log,
     recent,
     schedule: readSchedule(d.schedule),
+    daily: readDaily(d.daily),
     scores: readScores(d),
     grammar: Grammar.restore(d.grammar),
     speaking: Speaking.restore(d.speaking),
+    writing: Writing.restore(d.writing),
     cat: validCategory(d.cat) ? d.cat : -1,
     mixed: !!d.mixed,
     session: restoreStudySession(d.session),
@@ -343,6 +345,21 @@ function parseToeicBackup(text) {
 function ToeicFlashcards() {
   const [page, setPage] = useState("words");
   const [lessonId, setLesson] = useState("A1-01");
+  const [writing, setWriting] = useState(() => Writing.restore());
+  const mockStart = writing.drafts.mock?.started;
+  useEffect(() => {
+    if (!mockStart || (page === "writing" && writing.active === "mock")) return;
+    const expire = () => {
+      const now = Date.now();
+      setWriting((state) => Writing.expire(state, now));
+    };
+    const timeout = setTimeout(expire, Math.max(0, mockStart + Writing.mockMs - Date.now()));
+    document.addEventListener("visibilitychange", expire);
+    return () => {
+      clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", expire);
+    };
+  }, [mockStart, page, writing.active]);
   const [speaking, setSpeaking] = useState(() => Speaking.restore());
   const [grammar, setGrammar] = useState(() => Grammar.restore());
   const goPage = (tab) => {
@@ -361,6 +378,8 @@ function ToeicFlashcards() {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [res, setRes] = useState({});
+  const [daily, setDaily] = useState({});
+  const reviewNow = useReviewClock();
   const [schedule, setSchedule] = useState({});
   const [scores, setScores] = useState({});
   const [points, setPoints] = useState(0);
@@ -396,10 +415,13 @@ function ToeicFlashcards() {
         if (mix) pool = shuffle(pool);
         setRes(r);
         setSchedule(readSchedule(d.schedule));
+        setDaily(readDaily(d.daily));
         setScores(readScores(d));
         const savedGrammar = Grammar.restore(d.grammar);
         setGrammar(savedGrammar);
         setSpeaking(Speaking.restore(d.speaking));
+        setWriting(Writing.restore(d.writing));
+        if (d.section === "writing") setPage("writing");
         if (savedGrammar.active && d.section === "run") setPage("run");
         setLog(Array.isArray(d.log) ? d.log.filter((e) => BY_ID[e.id]) : []);
         setRecent(recentEntries(d.recent || (Array.isArray(d.log) ? d.log : [])));
@@ -439,8 +461,10 @@ function ToeicFlashcards() {
     latest.current = {
       res,
       schedule,
+      daily,
       grammar,
       speaking,
+      writing,
       section: page,
       scores,
       log: log.slice(-300),
@@ -456,8 +480,10 @@ function ToeicFlashcards() {
     loaded,
     res,
     schedule,
+    daily,
     grammar,
     speaking,
+    writing,
     page,
     scores,
     points,
@@ -514,7 +540,7 @@ function ToeicFlashcards() {
         !window.confirm(
           "Nhập bản sao lưu sẽ thay tiến độ hiện tại bằng " +
             Object.keys(data.res).length +
-            " thẻ đã đánh giá và thay cả tiến độ ngữ pháp, Speaking. Bạn có muốn tiếp tục?",
+            " thẻ đã đánh giá và thay cả tiến độ ngữ pháp, Speaking và toàn bộ bài Writing. Bạn có muốn tiếp tục?",
         )
       )
         return;
@@ -573,9 +599,11 @@ function ToeicFlashcards() {
     setConfirmReset(false);
     setRes({});
     setSchedule({});
+    setDaily({});
     setScores({});
     setGrammar(Grammar.restore());
     setSpeaking(Speaking.restore());
+    setWriting(Writing.restore());
     setPoints(0);
     setLog([]);
     setRecent([]);
@@ -644,6 +672,15 @@ function ToeicFlashcards() {
         ? card.ex.slice(card.q[0], card.q[1])
         : termOf(card);
   const currentCardId = card?.id;
+  const cardStarted = React.useRef(0);
+  useEffect(() => {
+    const resetTimer = () => {
+      cardStarted.current = document.hidden ? 0 : Date.now();
+    };
+    resetTimer();
+    document.addEventListener("visibilitychange", resetTimer);
+    return () => document.removeEventListener("visibilitychange", resetTimer);
+  }, [currentCardId, mode, page, pickerOpen, showLog, cat]);
   useEffect(() => {
     setAudioMsg("");
   }, [currentCardId, mode]);
@@ -658,7 +695,7 @@ function ToeicFlashcards() {
         : [],
     [searchQuery],
   );
-  const start = (m, c, mix) => {
+  const start = (m, c, mix, subset) => {
     stopSpeaking();
     const keep = (x) =>
       m === "known"
@@ -682,7 +719,7 @@ function ToeicFlashcards() {
     setMode(m);
     setCat(c);
     setMixed(mix);
-    setDeck(pool);
+    setDeck(subset || pool);
     setIdx(0);
     setFlipped(false);
     setQuizInput("");
@@ -716,17 +753,22 @@ function ToeicFlashcards() {
     setQuizResult(null);
     setIdx((i) => Math.max(0, Math.min(deck.length, i + d)));
   };
-  function recordAnswer(ok) {
+  function recordAnswer(ok, rating) {
     const now = Date.now();
+    const isNew = !scores[card.id] && !res[card.id] && !schedule[card.id];
+    const elapsed = cardStarted.current ? now - cardStarted.current : 0;
+    // Limit idle time when a card is left open.
+    const seconds = Math.max(0, Math.min(90, Math.round(elapsed / 1000)));
+    setDaily((days) => recordDay(days, studyDate(now), card.id, isNew, ok, seconds));
     setScores((s) => ({ ...s, [card.id]: bump(s[card.id], ok) }));
     if (mode === "test" && ok) setPoints((n) => n + 1);
-    setSchedule((s) => ({ ...s, [card.id]: scheduleAfter(s[card.id], ok, now) }));
+    setSchedule((s) => ({ ...s, [card.id]: scheduleAfter(s[card.id], ok, now, rating, isNew) }));
     setRes((r) => ({ ...r, [card.id]: ok ? "r" : "w" }));
-    setLog((l) => [...l.slice(-299), { id: card.id, ok, at: Date.now(), mode, cat }]);
+    setLog((l) => [...l.slice(-299), { id: card.id, ok, at: now, mode, cat }]);
   }
-  const mark = (ok) => {
+  const mark = (ok, rating) => {
     if (!card) return;
-    recordAnswer(ok);
+    recordAnswer(ok, rating);
     go(1);
   };
   const revealQuiz = (skip = false) => {
@@ -761,6 +803,7 @@ function ToeicFlashcards() {
     const h = (e) => {
       if (page !== "words") return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+      if (e.target.closest?.(".meaning-panel")) return;
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key === " " && !done && !typedModes.has(mode)) {
@@ -784,7 +827,7 @@ function ToeicFlashcards() {
       React.createElement(
         "p",
         { className: "text-xs text-slate-500 mt-1 mb-2" },
-        "5.1 · 25.000 thẻ · Ngữ pháp · Speaking",
+        "5.1 · 25.000 thẻ · Ngữ pháp · Speaking · Writing",
       ),
       React.createElement(
         "div",
@@ -818,8 +861,10 @@ function ToeicFlashcards() {
       loaded && h(EnglishNav, { page, go: goPage }),
       loaded &&
         page === "speaking" &&
-        h(SpeakingView, { state: speaking, update: setSpeaking, openLesson, importProgress }),
+        h(SpeakingView, { now: reviewNow, state: speaking, update: setSpeaking, openLesson, importProgress }),
+      loaded && page === "writing" && h(WritingView, { state: writing, update: setWriting }),
       loaded &&
+        page !== "writing" &&
         page !== "words" &&
         page !== "speaking" &&
         h(GrammarView, {
@@ -836,7 +881,12 @@ function ToeicFlashcards() {
         h(
           React.Fragment,
           null,
+          loaded && !pickerOpen && h(DailyStudy, {
+            days: daily, now: reviewNow, schedule, start, openCard, view: wordView, unit, scores, res,
+          }),
           h(VocabPicker, {
+            schedule,
+            now: reviewNow,
             cat,
             res,
             open: pickerOpen,
@@ -850,6 +900,7 @@ function ToeicFlashcards() {
             openCard,
             currentId: currentCardId,
           }),
+          loaded && !pickerOpen && !typedModes.has(mode) && h(MeaningLibrary, { openCard }),
           React.createElement(
             "button",
             {
@@ -1036,7 +1087,7 @@ function ToeicFlashcards() {
                 cur.t,
                 " th\u1EBB",
               ),
-              h(StudyTools, { schedule, scores, res, category: cat, start, mixed, loaded, mode }),
+              h(StudyTools, { now: reviewNow, schedule, scores, res, category: cat, start, mixed, loaded, mode }),
 
               sheet !== null &&
                 (() => {
@@ -1640,23 +1691,11 @@ function ToeicFlashcards() {
                     ),
                     React.createElement(
                       "div",
-                      { className: "flex gap-2 mt-1" },
-                      React.createElement(
-                        "button",
-                        {
-                          onClick: () => mark(false),
-                          className: `${btn} flex-1 bg-rose-100 text-rose-700 hover:bg-rose-200`,
-                        },
-                        "\u2717 Ch\u01B0a nh\u1EDB",
-                      ),
-                      React.createElement(
-                        "button",
-                        {
-                          onClick: () => mark(true),
-                          className: `${btn} flex-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200`,
-                        },
-                        "\u2713 \u0110\xE3 nh\u1EDB",
-                      ),
+                      { className: "memory-ratings" },
+                      h("button", { onClick: () => mark(false) }, "✗ Chưa nhớ"),
+                      h("button", { onClick: () => mark(true, "hard") }, "Khó nhớ"),
+                      h("button", { onClick: () => mark(true) }, "✓ Đã nhớ"),
+                      h("button", { onClick: () => mark(true, "easy") }, "Rất dễ"),
                     ),
                   ),
           React.createElement(
@@ -1681,6 +1720,7 @@ function ToeicFlashcards() {
               "Ti\u1EBFn \u2192",
             ),
           ),
+          card && (!typedModes.has(mode) || quizResult) && h(MeaningPanel, { key: "meaning-" + card.id, card }),
           card &&
             (!typedModes.has(mode) || quizResult) &&
             h(CardNotes, {
@@ -1696,7 +1736,7 @@ function ToeicFlashcards() {
       React.createElement(
         "button",
         { onClick: resetAll, className: "mt-5 text-sm font-semibold text-rose-600 underline" },
-        confirmReset ? "Bấm lần nữa để xóa tiến độ học" : "Xóa tiến độ từ vựng, ngữ pháp và Speaking",
+        confirmReset ? "Bấm lần nữa để xóa tiến độ học" : "Xóa tiến độ từ vựng, ngữ pháp, Speaking và Writing",
       ),
       React.createElement(
         "details",

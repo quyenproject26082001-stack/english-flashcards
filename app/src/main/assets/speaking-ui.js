@@ -1,4 +1,4 @@
-function SpeakingView({ state, update, openLesson, importProgress }) {
+function SpeakingView({ now, state, update, openLesson, importProgress }) {
   const h = gh,
     b = gmButton,
     device = window.SpeakingDevice;
@@ -11,7 +11,17 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
   const [start, setStart] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [result, setResult] = useState(null);
-  const [level, setLevel] = useState(2);
+  const { part, band } = state;
+  const topics = Speaking.byPart[part];
+  const pool = Speaking.partIds[part];
+  const bandIndex = Speaking.bands.indexOf(band);
+  const [lengthOverride, setLevel] = useState(null);
+  const level = lengthOverride ?? Math.min(2, Math.floor(bandIndex / 2));
+  const [skippedPrep, setSkippedPrep] = useState(0);
+  const [notes, setNotes] = useState("");
+  const [developer, setDeveloper] = useState(true);
+  const timer = Speaking.timer(part, elapsed, queue.length === 1);
+  const preparing = !!start && part === 2 && elapsed < 60;
   const [stage, setStage] = useState(0);
   const [mine, setMine] = useState(true);
   const [editor, setEditor] = useState(null);
@@ -22,7 +32,7 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
     q = id && Speaking.item(id);
   const [recent, setRecent] = useState([]);
   useEffect(() => {
-    if (!id) setRecent((device?.recentTakes?.() || "").split(",").filter((k) => Speaking.ids.includes(k)));
+    if (!id) setRecent((device?.recentTakes?.() || "").split(",").filter((k) => Speaking.valid.has(k)));
   }, [id]);
   const [seconds, setSeconds] = useState(0);
   const [checks, check] = useState([]);
@@ -44,8 +54,44 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
       values.map((v, i) => b(v, () => set(i), k === i ? "chosen" : "", { key: v, "aria-pressed": k === i })),
     );
   const clock = (n) => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
-  const today = new Date().toDateString();
-  const count = Object.values(done).filter((d) => new Date(d.at).toDateString() === today).length;
+  const today = new Date(now).toDateString();
+  const count = useMemo(
+    () => pool.filter((k) => done[k] && new Date(done[k].at).toDateString() === today).length,
+    [pool, done, today],
+  );
+  const bandPicker = h(
+    "label",
+    { className: "sp-band" },
+    "Band mục tiêu",
+    h(
+      "select",
+      {
+        value: band,
+        "aria-label": "Band mục tiêu",
+        onChange: (event) => {
+          silence();
+          setLevel(null);
+          check([]);
+          patch({ band: event.target.value });
+        },
+      },
+      Speaking.bands.map((value) => h("option", { key: value }, value)),
+    ),
+  );
+  function changePart(next, index = null) {
+    reset();
+    search("");
+    setGroup("all");
+    select(index);
+    patch({ part: next });
+  }
+  function related(index) {
+    const links = [1, 2, 3].filter((k) => part !== k && Speaking.topicIds(k, index).length);
+    return (
+      links.length > 0 &&
+      row(...links.map((k) => b("Cùng chủ đề · Part " + k, () => changePart(k, index), "link", { key: k })))
+    );
+  }
   const recording = audio === "recording";
   function silence() {
     stopSpeaking();
@@ -104,10 +150,10 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
     const t = setInterval(() => {
       const total = Math.floor((Date.now() - start) / 1000);
       setElapsed(total);
-      if (total >= 300) finish(pos);
+      if (Speaking.timer(part, total, queue.length === 1).left === 0) finish(pos);
     }, 500);
     return () => clearInterval(t);
-  }, [start, pos]);
+  }, [start, pos, part, skippedPrep, queue]);
   function reset() {
     silence();
     setStart(0);
@@ -121,6 +167,9 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
     silence();
     setQueue(list);
     setPos(index);
+    setLevel(null);
+    setNotes("");
+    setSkippedPrep(0);
     setStage(test ? 5 : 0);
     setStart(test ? Date.now() : 0);
     setElapsed(0);
@@ -130,18 +179,28 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
   }
   function finish(n) {
     silence();
-    setResult({ n, time: Math.min(300, Math.floor((Date.now() - start) / 1000)), list: queue });
+    const duration = Math.floor((Date.now() - start) / 1000);
+    const limit = part === 2 ? 180 : Speaking.timer(part, 0, queue.length === 1).left;
+    setResult({
+      n,
+      time: Math.min(limit, duration) - skippedPrep,
+      list: queue,
+      timedOut: Speaking.timer(part, duration, queue.length === 1).left === 0,
+    });
     setStart(0);
     setQueue([]);
     gmMove();
   }
+  function markPractised(key) {
+    const at = Date.now();
+    update((prev) => ({
+      ...prev,
+      practice: { ...prev.practice, [key]: Speaking.reviewAfter(prev.practice[key], at) },
+    }));
+  }
   function move(index, mark = false) {
     silence();
-    if (mark)
-      update((prev) => ({
-        ...prev,
-        practice: { ...prev.practice, [id]: { count: (prev.practice[id]?.count || 0) + 1, at: Date.now() } },
-      }));
+    if (mark) markPractised(id);
     if (index >= queue.length) {
       if (start) finish(index);
       else {
@@ -168,15 +227,23 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
       window.alert(e.message);
     }
   }
-  const topicIds = (i) => Speaking.ids.slice(i * 10, i * 10 + 10);
+  const topicIds = (i) => Speaking.topicIds(part, i);
+  const due = useMemo(() => Speaking.dueFor(part, done, now), [part, done, now]);
+  const nextDue = useMemo(
+    () => pool.reduce((next, k) => (done[k]?.due > now ? Math.min(next, done[k].due) : next), Infinity),
+    [pool, done, now],
+  );
+  const target = [0, 5, 1, 4][part];
   const wrap = (...kids) => h("main", { className: "gm sp" }, ...kids);
   const daily = id
     ? []
-    : Speaking.ids
+    : pool
         .filter((k) => !done[k] || new Date(done[k].at).toDateString() !== today)
         .sort((a, b) => (done[a]?.at || 0) - (done[b]?.at || 0));
-  const routine = [10, 20, 1, 41, 60].map((i) => topicIds(i).find((k) => daily.includes(k))).filter(Boolean);
-  const plan = [...new Set([...routine, ...daily])].slice(0, Math.max(0, 5 - count));
+  const routine = (part === 1 ? [10, 20, 1, 41, 60] : [])
+    .map((i) => topicIds(i).find((k) => daily.includes(k)))
+    .filter(Boolean);
+  const plan = [...new Set([...due, ...routine, ...daily])].slice(0, Math.max(0, target - count));
   const promptList = (list, finished) =>
     list.map((k, i) => {
       const x = Speaking.item(k);
@@ -192,7 +259,8 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
             (x.j + 1) +
             (profile[k] ? " · Cá nhân" : "") +
             (stars.includes(k) ? " ★" : "") +
-            (done[k] ? " · " + done[k].count + " lượt" : ""),
+            (done[k] ? " · " + done[k].count + " lượt" : "") +
+            (done[k]?.due ? (done[k].due <= now ? " · Đến hạn" : " · Ôn " + reviewTime(done[k].due)) : ""),
         ),
         x.prompt[0],
         note(x.prompt[1]),
@@ -201,83 +269,168 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
   if (result)
     return wrap(
       box(
-        title("Kết thúc phỏng vấn"),
+        title(
+          result.list.length === 1
+            ? "Kết thúc lượt nói"
+            : part === 3
+              ? "Kết thúc thảo luận"
+              : "Kết thúc phỏng vấn",
+        ),
         h("h2", null, result.n + " / " + result.list.length + " câu · " + clock(result.time)),
         note("Số câu bạn đã đánh dấu trả lời. Mở từng câu để nghe lại bản thu nếu có và xem mẫu."),
-        b("Về Speaking", reset, "strong"),
+        result.timedOut &&
+          result.n < result.list.length &&
+          b("Đã trả lời câu cuối trước khi hết giờ", () => {
+            markPractised(result.list[result.n]);
+            setResult({ ...result, n: result.n + 1, timedOut: false });
+          }),
+        b(
+          "Về Speaking",
+          () => {
+            reset();
+            select(null);
+          },
+          "strong",
+        ),
+        part === 2 && related(Speaking.item(result.list[0]).t.i),
       ),
       promptList(result.list, result.n),
     );
   if (!id) {
-    const plain = (s) =>
-      s
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replaceAll("đ", "d");
-    const shown = Speaking.topics.filter(
+    const shown = topics.filter(
       (t) =>
         (group === "all" || t.group === Number(group)) &&
-        plain([t.name, t.vi, t.q, t.av, t.act, t.qv].join(" ")).includes(plain(query.trim())),
+        searchText(
+          [
+            t.name,
+            t.vi,
+            t.group === 5 ? "technology" : "",
+            Speaking.groups[t.group],
+            t.q,
+            t.qv,
+            t.act,
+            t.av,
+            ...(t.ids || []).flatMap((k) => Speaking.item(k).prompt),
+          ].join(" "),
+        ).includes(searchText(query)),
     );
-    if (topic != null) {
-      const t = Speaking.topics[topic];
+    const labels = ["", "Phỏng vấn", "Bài nói cá nhân", "Thảo luận"];
+    const randomTopic = () => topics[Math.floor(Math.random() * topics.length)].i;
+    const mock = (index) => begin(part === 1 ? Speaking.mock() : topicIds(index ?? randomTopic()), 0, true);
+    const reviewButton = (list) =>
+      b("Ôn đến hạn · " + list.length, () => begin(list), "", { disabled: !list.length });
+    const saved = stars.filter((k) => pool.includes(k));
+    const personalIds = Object.keys(profile).filter((k) => pool.includes(k));
+    const recordings = recent.filter((k) => pool.includes(k));
+    const currentTopic = topics.find((t) => t.i === topic);
+    if (currentTopic) {
+      const list = topicIds(topic);
       return wrap(
         b("← Chủ đề", () => {
           select(null);
           gmMove();
         }),
         box(
-          note(Speaking.groups[t.group]),
-          h("h2", null, t.name + " · " + t.vi),
-          b("Luyện 10 câu", () => begin(topicIds(topic)), "strong"),
+          note("Part " + part + " · " + Speaking.groups[currentTopic.group]),
+          h("h2", null, currentTopic.name + " · " + currentTopic.vi),
+          bandPicker,
+          row(
+            b(part === 2 ? "Luyện thẻ đề" : "Luyện " + list.length + " câu", () => begin(list), "strong"),
+            part > 1 && b("Thi thử có giờ", () => mock(topic)),
+          ),
+          related(topic),
         ),
-        promptList(topicIds(topic)),
+        promptList(list),
       );
     }
     return wrap(
+      keys("Phần thi", ["Part 1", "Part 2", "Part 3"], part - 1, (index) => changePart(index + 1)),
       h(
         "section",
         { className: "sp-hero" },
-        h("span", null, "IELTS SPEAKING   /   PART 1"),
-        h("h2", null, "Hôm nay nói gì?"),
-        h("p", null, "Mục tiêu 7.0+ · " + Object.keys(done).length + " / 1.200 câu đã luyện"),
-        gmMeter(Math.min(count, 5), 5),
+        h("span", null, "IELTS SPEAKING · PART " + part),
+        h("h2", null, labels[part]),
+        h(
+          "p",
+          null,
+          pool.filter((k) => done[k]).length +
+            " / " +
+            pool.length +
+            (part === 2 ? " thẻ đề" : " câu") +
+            " đã luyện",
+        ),
+        gmMeter(Math.min(count, target), target),
         row(
           b(
-            plan.length ? "Luyện hôm nay · " + Math.min(count, 5) + "/5" : "Ôn thêm · Đã đủ 5 câu",
-            () => begin(plan.length ? plan : daily.length ? daily.slice(0, 5) : Speaking.ids.slice(0, 5)),
+            plan.length ? "Luyện hôm nay · " + Math.min(count, target) + "/" + target : "Ôn thêm",
+            () => begin(plan.length ? plan : daily.length ? daily.slice(0, target) : pool.slice(0, target)),
             "strong",
           ),
-          state.last &&
-            b("Tiếp tục", () => begin(topicIds(Speaking.item(state.last).t.i), Speaking.item(state.last).j)),
+          pool.includes(state.last) &&
+            b("Tiếp tục", () => {
+              const last = Speaking.item(state.last);
+              begin(topicIds(last.t.i), last.j);
+            }),
+          reviewButton(due),
+        ),
+        h(
+          "p",
+          { className: "sp-schedule" },
+          "Lịch ôn 1 · 3 · 7 · 21 ngày" + (nextDue < Infinity ? " · Lần tới " + reviewTime(nextDue) : ""),
         ),
       ),
       box(
-        title("Phỏng vấn thử · 4–5 phút"),
+        bandPicker,
+        note(Speaking.goals[bandIndex]),
+        note("Band là mục tiêu luyện tập. Điểm thi còn phụ thuộc vào cách bạn nói."),
+      ),
+      box(
+        title(
+          [
+            "",
+            "Phỏng vấn thử · 4–5 phút",
+            "Thi thử · 1 phút chuẩn bị, 2 phút nói",
+            "Thảo luận thử · 4–5 phút",
+          ][part],
+        ),
         note(
-          "12 câu ngẫu nhiên theo 3 chủ đề. Tự nói, đánh dấu từng câu và xem mẫu sau khi kết thúc. Hết 5 phút sẽ tự dừng.",
+          [
+            "",
+            "12 câu ngẫu nhiên theo 3 chủ đề. Xem mẫu sau khi kết thúc.",
+            "Ghi nhanh từ khóa, sau đó trình bày theo thẻ đề. Đồng hồ tự chuyển sang phần nói.",
+            "Phát triển bốn câu trả lời cùng chủ đề. Có thể mở chủ đề cụ thể để luyện tiếp từ Part 2.",
+          ][part],
         ),
         row(
-          b("Bắt đầu phỏng vấn", () => begin(Speaking.mock(), 0, true), "strong"),
-          b("★ Đã lưu · " + stars.length, () => begin(stars), "", { disabled: !stars.length }),
+          b(
+            ["", "Bắt đầu phỏng vấn", "Bốc thẻ ngẫu nhiên", "Bắt đầu thảo luận"][part],
+            () => mock(),
+            "strong",
+          ),
+          b("★ Đã lưu · " + saved.length, () => begin(saved), "", { disabled: !saved.length }),
         ),
       ),
-      box(
-        title("Hồ sơ riêng"),
+      h(
+        "details",
+        { className: "gm-card" },
+        h(
+          "summary",
+          null,
+          "Hồ sơ riêng · " + personalIds.length + " câu · " + recordings.length + " bản thu",
+        ),
         note("Câu cá nhân và bản thu chỉ lưu trên máy, không đi kèm bản sao lưu tiến độ."),
         row(
           b("Nhập hồ sơ", importProgress),
-          b("Câu của tôi · " + Object.keys(profile).length, () => begin(Object.keys(profile)), "", {
-            disabled: !Object.keys(profile).length,
+          b("Câu của tôi · " + personalIds.length, () => begin(personalIds), "", {
+            disabled: !personalIds.length,
           }),
         ),
-        recent.length > 0 && b("Bản thu gần đây · " + recent.length, () => begin(recent)),
+        recordings.length > 0 && b("Bản thu gần đây · " + recordings.length, () => begin(recordings)),
         !!Object.keys(profile).length &&
           b(
             "Xóa hồ sơ",
             () => {
-              if (window.confirm("Xóa mọi câu cá nhân trên máy?"))
+              if (window.confirm("Xóa mọi câu cá nhân của cả ba Part trên máy?"))
                 try {
                   Speaking.save({});
                   setProfile({});
@@ -288,7 +441,7 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
             "link",
           ),
       ),
-      title("120 chủ đề · 12 nhóm"),
+      title(topics.length + " chủ đề · " + new Set(topics.map((t) => t.group)).size + " nhóm"),
       h("input", {
         value: query,
         placeholder: "Tìm chủ đề Anh hoặc Việt",
@@ -299,17 +452,17 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
         "select",
         { value: group, onChange: (e) => setGroup(e.target.value), "aria-label": "Nhóm chủ đề" },
         h("option", { value: "all" }, "Tất cả nhóm"),
-        Speaking.groups.map((g, i) => h("option", { key: g, value: i }, g)),
-      ),
-      note(
-        "Mỗi câu có 3 mức phát triển ý. Hãy chọn cách nói hợp với mình và thay chi tiết bằng trải nghiệm thật. Ứng dụng không chấm band.",
+        Speaking.groups.map(
+          (g, i) => topics.some((t) => t.group === i) && h("option", { key: g, value: i }, g),
+        ),
       ),
       !shown.length && note("Không tìm thấy chủ đề phù hợp."),
       h(
         "div",
         { className: "sp-grid" },
-        shown.map((t) =>
-          h(
+        shown.map((t) => {
+          const list = topicIds(t.i);
+          return h(
             "button",
             {
               key: t.i,
@@ -319,14 +472,16 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
               },
             },
             h("strong", null, t.name),
-            note(t.vi + " · " + topicIds(t.i).filter((k) => done[k]).length + "/10"),
-          ),
-        ),
+            note(t.vi + " · " + list.filter((k) => done[k]).length + "/" + list.length),
+          );
+        }),
       ),
     );
   }
   const personal = mine && profile[id];
-  const answer = personal ? personal.slice(0, level === 2 ? 8 : level + 1) : q.answers[level];
+  const androidExample = developer && part === 1 && q.t.i === 10;
+  const example = androidExample ? Speaking.developerWork[q.j][bandIndex] : q.answers[level];
+  const answer = personal ? personal.slice(0, level === 2 ? 8 : level + 1) : example;
   const full = answer.map((pair) => pair[0]).join(" ");
   function sound(text, label = "▶ Nghe") {
     return b(label, () => hear(text), "", { disabled: recording });
@@ -419,15 +574,27 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
       ),
     note(
       device
-        ? "Tối đa 90 giây. Ghi lại sẽ thay bản cũ của câu này. Máy giữ 30 bản thu gần nhất."
+        ? "Tối đa " +
+            (part === 2 ? 120 : 90) +
+            " giây. Ghi lại sẽ thay bản cũ của câu này. Máy giữ 30 bản thu gần nhất."
         : "Ghi âm khả dụng trong app Android.",
     ),
     message && h("p", { role: "status", className: "sp-status" }, message),
   );
   return wrap(
-    row(
+    h(
+      "div",
+      { className: start ? "sp-row sp-timer" : "sp-row" },
       b(start ? "Kết thúc" : "← Quay lại", () => (start ? finish(pos) : reset())),
-      h("strong", null, pos + 1 + "/" + queue.length + (start ? " · " + clock(elapsed) : " · " + q.t.name)),
+      h(
+        "strong",
+        null,
+        pos +
+          1 +
+          "/" +
+          queue.length +
+          (start ? " · " + timer.label + " " + clock(timer.left) : " · " + q.t.name),
+      ),
       !start && b(stars.includes(id) ? "★ Bỏ lưu" : "☆ Lưu", () => star(id)),
     ),
     gmMeter(pos + 1, queue.length),
@@ -445,6 +612,41 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
       start
         ? h("div", null, h("h2", null, q.prompt[0]), sound(q.prompt[0], "▶ Câu hỏi"))
         : sentence(q.prompt, -1),
+      part === 2 &&
+        h(
+          "div",
+          { className: "sp-cue" },
+          h("strong", null, "You should say"),
+          h(
+            "ul",
+            null,
+            q.points.map(([en, vi]) => h("li", { key: en }, en, !start && translation && note(vi))),
+          ),
+          sound(q.points.map(([en]) => en).join(". "), "▶ Gợi ý"),
+          !!start &&
+            h("textarea", {
+              placeholder: "Ghi chú trong 1 phút",
+              "aria-label": "Ghi chú Part 2",
+              rows: 3,
+              value: notes,
+              readOnly: !preparing,
+              onChange: (event) => setNotes(event.target.value),
+            }),
+          preparing &&
+            b(
+              "Bắt đầu nói ngay",
+              () => {
+                setSkippedPrep(60 - elapsed);
+                setStart(Date.now() - 60000);
+                setElapsed(60);
+              },
+              "strong",
+            ),
+        ),
+
+      !start &&
+        done[id]?.due > 0 &&
+        note(done[id].due <= now ? "Đến hạn ôn" : "Ôn tiếp " + reviewTime(done[id].due)),
       !start &&
         (rhythm || stage === 1) &&
         note("Dấu / gợi ý chỗ tách ý. Đọc liền trong từng cụm, không cần dừng ở mọi dấu."),
@@ -454,9 +656,11 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
       !start &&
         note("Cần cài giọng tiếng Anh tương ứng trong cài đặt chuyển văn bản thành giọng nói trên máy."),
     ),
-    !!start && recordingBox,
+    !!start && !preparing && recordingBox,
     !start &&
       box(
+        bandPicker,
+        h("p", { className: "gm-rule" }, Speaking.goals[bandIndex]),
         keys("Chế độ", modes, stage, (k) => {
           silence();
           setStage(k);
@@ -464,15 +668,40 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
         }),
         note(
           [
-            "Nghe cả đoạn rồi tự trả lời bằng trải nghiệm của bạn.",
+            Speaking.partGoals[part],
             "Nghe từng câu, nhắc lại ngay theo nhịp và trọng âm. Thu lại cả đoạn để so sánh.",
             "Điền phần trống bằng lời của bạn.",
             "Nói lại ý chính mà không cần đúng từng từ.",
             "Dùng các từ gợi ý để nói thành câu.",
-            "Trả lời trực tiếp, thêm lý do và một chi tiết thật.",
+            Speaking.partGoals[part],
           ][stage],
         ),
-        stage !== 5 && keys("Độ dài", ["Ngắn", "Mở rộng", "Nâng cao"], level, setLevel),
+        stage === 5 &&
+          b(
+            ["", "Luyện 30 giây", "Luyện 1 phút chuẩn bị · 2 phút nói", "Luyện 60 giây"][part],
+            () => begin([id], 0, true),
+            "strong",
+            { disabled: recording },
+          ),
+        stage !== 5 &&
+          !personal &&
+          part === 1 &&
+          q.t.i === 10 &&
+          keys("Nghề nghiệp", ["Android Developer", "Thiết kế"], developer ? 0 : 1, (k) =>
+            setDeveloper(k === 0),
+          ),
+        stage !== 5 &&
+          !androidExample &&
+          !personal &&
+          note(
+            "Mẫu tham khảo " +
+              Speaking.bands[level * 2] +
+              " · " +
+              (lengthOverride === null ? "Theo mục tiêu" : "Đã chọn độ dài riêng"),
+          ),
+        stage !== 5 &&
+          (!androidExample || personal) &&
+          keys("Độ dài", ["Ngắn", "Mở rộng", "Nâng cao"], level, setLevel),
         stage !== 5 &&
           profile[id] &&
           keys("Nguồn", ["Mẫu chung", "Câu của tôi"], mine ? 1 : 0, (k) => setMine(!!k)),
@@ -525,26 +754,47 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
             ),
           ),
         stage !== 5 && answer.map(sentence),
+        stage < 2 &&
+          h(
+            "details",
+            { className: "sp-compare", key: id },
+            h("summary", null, "So sánh cách trả lời · 5.0 → 6.0 → 7.0"),
+            note("Ba bước phát triển ý cho cùng một câu hỏi. Độ dài câu trả lời không quyết định điểm thi."),
+            [0, 2, 4].map((index) => {
+              const pairs = androidExample ? Speaking.developerWork[q.j][index] : q.answers[index / 2];
+              const text = pairs.map(([en]) => en).join(" ");
+              const tips =
+                part === 2
+                  ? ["Kể sự việc theo trình tự", "Bổ sung bối cảnh", "Thêm chi tiết và cảm nhận"]
+                  : part === 3
+                    ? ["Quan điểm và lý do", "Minh họa bằng ví dụ", "Xét thêm điều kiện hoặc ngoại lệ"]
+                    : ["Trả lời trực tiếp", "Làm rõ hoàn cảnh", "Phát triển bằng chi tiết cá nhân"];
+              return h(
+                "div",
+                { className: "sp-line", key: index },
+                h("strong", null, Speaking.bands[index] + " · " + tips[index / 2]),
+                h("p", null, text),
+                translation && note(pairs.map(([, vi]) => vi).join(" ")),
+                sound(text, "▶ Nghe " + Speaking.bands[index]),
+              );
+            }),
+          ),
       ),
     !start && recordingBox,
-    row(
-      !start && pos > 0 && b("← Trước", () => move(pos - 1)),
-      b(
-        start ? "Đã trả lời →" : pos + 1 === queue.length ? "Hoàn thành" : "Đã luyện →",
-        () => move(pos + 1, true),
-        "strong",
+    !preparing &&
+      row(
+        !start && pos > 0 && b("← Trước", () => move(pos - 1)),
+        b(
+          start ? "Đã trả lời →" : pos + 1 === queue.length ? "Hoàn thành" : "Đã luyện →",
+          () => move(pos + 1, true),
+          "strong",
+        ),
+        !start && pos + 1 < queue.length && b("Bỏ qua", () => move(pos + 1)),
       ),
-      !start && pos + 1 < queue.length && b("Bỏ qua", () => move(pos + 1)),
-    ),
     !start &&
       box(
-        title("Nghe lại và tự kiểm tra"),
-        [
-          "Nói liền ý, có chi tiết thật",
-          "Dùng từ đúng ngữ cảnh",
-          "Câu và thì phù hợp",
-          "Phát âm rõ, có trọng âm",
-        ].map((s, i) =>
+        title("Nghe lại và tự kiểm tra · " + band),
+        Speaking.selfChecks[Math.floor(bandIndex / 2)].map((s, i) =>
           h(
             "label",
             { key: i },
@@ -561,14 +811,23 @@ function SpeakingView({ state, update, openLesson, importProgress }) {
     !start &&
       stage < 2 &&
       box(
+        title("Bài tập diễn đạt · " + band),
+        h("strong", null, Speaking.drills[bandIndex][0]),
+        h("p", null, Speaking.drills[bandIndex][1]),
         title("Nâng cấp câu trả lời"),
         h("p", null, tip),
         h("strong", null, phrase),
         h("p", null, fix),
         title("Cụm từ theo chủ đề"),
-        q.phrases.map(([en, vi]) =>
-          h("div", { key: en, className: "sp-line" }, sound(en, "▶ " + en), note(vi)),
-        ),
+        (androidExample && q.j === 0 && !personal
+          ? [
+              ["figure out", "tìm hiểu nguyên nhân"],
+              ["track down a bug", "truy tìm lỗi"],
+              ["crop up", "bất ngờ xuất hiện"],
+            ]
+          : q.phrases
+        ).map(([en, vi]) => h("div", { key: en, className: "sp-line" }, sound(en, "▶ " + en), note(vi))),
+        related(q.t.i),
         title("Ôn ngữ pháp liên quan"),
         [...links].map((key) => {
           const l = Grammar.index.get(key);

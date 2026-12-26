@@ -44,6 +44,8 @@ const Vocab = (() => {
   return { lists, groups, places, first: lists[0][0].groups[0], at: (card) => places.get(card.id) };
 })();
 function VocabPicker({
+  schedule,
+  now,
   cat,
   res,
   open,
@@ -140,12 +142,17 @@ function VocabPicker({
                 { className: "vc-grid", key: group.label },
                 group.groups.map((g) => {
                   const n = progress(g);
+                  const dates = g.ids.map((id) => schedule[id]?.[1]).filter(Number.isFinite);
+                  const due = dates.filter((date) => date <= now).length;
                   return button(
                     h(
                       React.Fragment,
                       null,
                       h("strong", null, "Nhóm " + g.unit),
                       h("span", null, n + "/" + g.ids.length + " đã nhớ"),
+                      h("progress", { max: g.ids.length, value: n, "aria-hidden": true }),
+                      dates.length > 0 && h("small", { className: due ? "vc-due" : "" },
+                        due ? due + " từ đến hạn" : "Ôn " + reviewTime(Math.min(...dates))),
                       h(
                         "small",
                         null,

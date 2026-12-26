@@ -26,7 +26,7 @@ internal class SpeakingBridge(
     private var player: MediaPlayer? = null
     private var target: File? = null
     private val limit = Runnable { stop() }
-    private val valid = Regex("t[0-9]{1,3}-[0-9]")
+    private val valid = Regex("(?:t|p[23]-)[0-9]{1,3}-[0-9]")
     var active = false
 
     @JavascriptInterface
@@ -123,7 +123,7 @@ internal class SpeakingBridge(
             start()
         }
         target = file
-        main.postDelayed(limit, 90000)
+        main.postDelayed(limit, if (file.name.startsWith("p2-")) 120_000L else 90_000L)
         emit("recording")
     }
 

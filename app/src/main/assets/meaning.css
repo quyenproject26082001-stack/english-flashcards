@@ -1,0 +1,127 @@
+.meaning-panel {
+  margin: 6px 0 12px;
+}
+.meaning-panel > button.wide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  text-align: left;
+}
+.meaning-panel > button.wide::after {
+  content: "▾";
+}
+.meaning-panel > button[aria-expanded="true"]::after {
+  content: "▴";
+}
+.meaning-panel .meaning-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+.meaning-grid button {
+  background: white;
+  color: #24314c;
+  overflow-wrap: anywhere;
+  padding: 6px 2px;
+}
+.meaning-grid .meaning-more {
+  grid-column: 1 / -1;
+}
+.meaning-panel .meaning-content {
+  background: #fff;
+  border: 1px solid #dce5fc;
+  padding: 12px;
+  border-radius: 16px;
+  margin: 6px 0;
+  text-align: left;
+}
+.meaning-panel .meaning-root {
+  border-radius: 12px;
+  background: #e6f7f3;
+  color: #115e59;
+  padding: 12px;
+  margin-bottom: 6px;
+}
+.meaning-root strong {
+  font-size: 21px;
+}
+.meaning-panel .meaning-root p {
+  margin: 2px 0 0;
+  font-weight: 550;
+}
+.meaning-panel h3 {
+  font-size: 15px;
+  margin: 16px 0 5px;
+  color: #3730a3;
+}
+.meaning-panel p {
+  margin: 4px 0;
+}
+.meaning-panel p[lang="en"] {
+  color: #172554;
+  font-size: 17px;
+  line-height: 1.6;
+}
+.meaning-panel mark {
+  color: #3730a3;
+  font-weight: 700;
+  background: #eef2ff;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+.meaning-panel .meaning-tree {
+  border-left: 2px solid #99d7cb;
+  margin: 4px 0 8px 6px;
+  padding-left: 14px;
+}
+.meaning-panel .meaning-branch {
+  position: relative;
+  padding: 8px 0 2px;
+}
+.meaning-tree .meaning-branch::before {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: 16px;
+  background: #0d9488;
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+}
+.meaning-branch b {
+  color: #0f766e;
+}
+.meaning-panel small {
+  margin: 3px 0;
+}
+.meaning-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.meaning-panel .meaning-correct:disabled {
+  background: #d1fae5;
+  color: #065f46;
+  border-color: #34d399;
+  opacity: 1;
+}
+.meaning-panel .meaning-wrong:disabled {
+  background: #ffe4e6;
+  color: #9f1239;
+  border-color: #fda4af;
+  opacity: 1;
+}
+.meaning-feedback {
+  padding-top: 10px;
+}
+@media (max-width: 360px) {
+  .meaning-panel .meaning-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

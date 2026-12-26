@@ -62,6 +62,7 @@ function GrammarLookup({ sentence }) {
             { key: c.id },
             gmButton("▶ " + c.displayWord, () => speak(termOf(c), setMsg), "link"),
             gh("span", null, c.primaryMeaning),
+            gh(MeaningPanel, { card: c }),
           ),
         ),
         msg && gh("small", { role: "status" }, msg),
@@ -761,6 +762,7 @@ function EnglishNav({ page, go }) {
       ["words", "Từ vựng"],
       ["grammar", "Ngữ pháp"],
       ["speaking", "Speaking"],
+      ["writing", "Writing"],
       ["practice", "Luyện tập"],
       ["stats", "Thống kê"],
     ].map(([k, title]) =>

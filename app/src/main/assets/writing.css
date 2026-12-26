@@ -1,0 +1,267 @@
+.wr .wr-session {
+  position: sticky;
+  top: 94px;
+  z-index: 10;
+  background: #eef2ff;
+  color: #312e81;
+  padding: 2px 9px;
+  border: 1px solid #dbe1f5;
+  border-radius: 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.wr .wr-session button {
+  font-size: 13px;
+}
+@media (max-height: 440px) {
+  .gm-nav:has(+ .wr) {
+    position: static;
+  }
+  .wr .wr-session {
+    top: 0;
+  }
+}
+.wr {
+  padding-bottom: 24px;
+}
+.wr .wr-hero {
+  border-radius: 20px;
+  padding: 18px;
+  background: linear-gradient(120deg, #163058, #343792);
+  color: white;
+}
+.wr .wr-hero small {
+  color: #99f6e4;
+  margin: 0;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.wr .wr-hero h2 {
+  font-size: 28px;
+}
+.wr .wr-hero p {
+  font-size: 14px;
+  margin-bottom: 0;
+}
+.wr .wr-band,
+.wr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wr .wr-band {
+  color: inherit;
+  font-size: 15px;
+  font-weight: 650;
+}
+.wr .wr-band select {
+  width: 106px;
+  margin: 0;
+  padding: 9px;
+  color: #3730a3;
+}
+.wr-grid,
+.wr-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin: 12px 0;
+}
+.wr-grid button,
+.wr button.wr-item {
+  display: block;
+  background: white;
+  text-align: left;
+  border-color: #dbe2ef;
+  color: #1e3064;
+  padding: 13px;
+  width: 100%;
+}
+.wr button.wr-item {
+  margin: 9px 0;
+}
+.wr-grid strong,
+.wr-item strong {
+  font-size: 17px;
+}
+.wr-grid span {
+  font-size: 12px;
+  color: #0f766e;
+}
+.wr-grid small,
+.wr-item small {
+  margin: 4px 0;
+  font-weight: 450;
+}
+.wr-row strong {
+  font-variant-numeric: tabular-nums;
+  color: #3730a3;
+}
+.wr .wr-urgent {
+  color: #b91c1c;
+}
+.wr textarea {
+  display: block;
+  border: 1px solid #94a3b8;
+  border-radius: 12px;
+  background: white;
+  padding: 12px;
+  width: 100%;
+  font:
+    16px/1.6 system-ui,
+    sans-serif;
+  color: #172554;
+  resize: vertical;
+}
+.wr textarea:focus {
+  outline: 2px solid #4f46e5;
+  outline-offset: 1px;
+}
+.wr .wr-text {
+  white-space: pre-wrap;
+}
+.wr .wr-check {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0 4px;
+  border-top: 1px solid #e2e8f0;
+}
+.wr-check input {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.wr-guide section,
+.wr-guide details {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.wr-guide details[open] summary {
+  margin-bottom: 4px;
+}
+.wr .wr-figure {
+  font-size: 13px;
+  padding: 12px 0;
+  margin: 12px 0;
+  border-block: 1px solid #e2e8f0;
+}
+.wr-figure figcaption {
+  text-align: center;
+  margin-bottom: 12px;
+  font-weight: 700;
+}
+.wr-figure svg {
+  width: 100%;
+  fill: #334155;
+  font: 12px system-ui;
+}
+.wr-legend,
+.wr-pies {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 5px;
+  flex-wrap: wrap;
+  text-align: center;
+}
+.wr-figure table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.wr-figure td,
+.wr-figure th {
+  text-align: right;
+  padding: 7px 3px;
+  border-bottom: 1px solid #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+.wr-figure th:first-child {
+  text-align: left;
+}
+.wr-figure thead {
+  background: #f1f5f9;
+}
+.wr-figure i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 4px;
+}
+.wr-pies > div {
+  width: 42%;
+  max-width: 132px;
+}
+.wr-pie {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin-bottom: 5px;
+}
+.wr-bar {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 30px;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0;
+}
+.wr-bar > div {
+  background: #e2e8f0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.wr-bar > div > div {
+  height: 12px;
+}
+.wr-process {
+  list-style: none;
+  text-align: center;
+}
+.wr-process li {
+  background: #eef2ff;
+  padding: 7px;
+  border-radius: 8px;
+  position: relative;
+  color: #1e3a8a;
+}
+.wr-process li + li {
+  margin-top: 20px;
+}
+.wr-process li + li::before {
+  content: "↓";
+  position: absolute;
+  top: -21px;
+  left: 48%;
+  color: #0f766e;
+}
+.wr-map {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  text-align: center;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.wr-map strong,
+.wr-map div {
+  grid-column: 1/-1;
+}
+.wr-map span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 2px;
+  background: #dcfce7;
+  color: #14532d;
+}
+.wr-map .river {
+  background: #bae6fd;
+  color: #075985;
+}
+.wr-map .road {
+  color: white;
+  background: #475569;
+}
