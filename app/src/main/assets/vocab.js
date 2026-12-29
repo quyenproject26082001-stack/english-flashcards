@@ -43,6 +43,73 @@ const Vocab = (() => {
     }
   return { lists, groups, places, first: lists[0][0].groups[0], at: (card) => places.get(card.id) };
 })();
+function WordLookup({ openCard }) {
+  const [query, setQuery] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [message, setMessage] = useState("");
+  const [limit, setLimit] = useState(20);
+  const results = useMemo(() => searchCards(query), [query]);
+  function changeQuery(value) {
+    if (preview) stopSpeaking();
+    setPreview(null);
+    setMessage("");
+    setLimit(20);
+    setQuery(value);
+  }
+  return h(
+    "section",
+    { className: "vc vc-lookup", role: "search", "aria-label": "Tra nhanh từ vựng" },
+    h("div", { className: "vc-head" },
+      h("input", {
+        type: "search",
+        value: query,
+        placeholder: "Tìm từ hoặc nghĩa tiếng Việt",
+        "aria-label": "Tra nhanh trong 25.000 thẻ",
+        autoComplete: "off",
+        autoCapitalize: "none",
+        spellCheck: false,
+        onChange: (e) => changeQuery(e.target.value),
+      }),
+      query && gmButton("Đóng", () => changeQuery(""), "vc-back"),
+    ),
+    preview
+      ? h("div", { className: "vc-panel vc-preview" },
+          h("div", { className: "vc-head" },
+            gmButton("← Kết quả", () => {
+              stopSpeaking();
+              setMessage("");
+              setPreview(null);
+            }, "vc-back"),
+            gmButton("Mở thẻ gốc", () => {
+              changeQuery("");
+              openCard(preview.id);
+            }, "vc-back"),
+          ),
+          h("strong", { lang: "en" }, preview.displayWord),
+          h("div", null, preview.m),
+          h(Pronunciation, { card: preview, onMessage: setMessage }),
+          message && h("small", { role: "status" }, message),
+          preview.exampleKind !== "glossary" && h(React.Fragment, null,
+            h("div", { lang: "en" }, preview.ex),
+            h("p", null, preview.exVi),
+          ),
+        )
+      : !!query.trim() && h("div", { className: "vc-panel" },
+          h("p", { role: "status" }, results.length
+            ? results.length + " thẻ khớp · Chọn từ để xem nhanh"
+            : "Không tìm thấy từ. Thử cách viết khác hoặc nhập nghĩa tiếng Việt."),
+          h("div", { className: "vc-scroll", key: query },
+            results.slice(0, limit).map((card) =>
+              gmButton(h(React.Fragment, null,
+                h("strong", { lang: "en" }, termOf(card)),
+                h("span", null, Vocab.at(card).level + " · " + card.primaryMeaning),
+              ), () => setPreview(card), "", { key: card.id }),
+            ),
+            limit < results.length && gmButton("Xem thêm kết quả", () => setLimit(limit + 20), "vc-back"),
+          ),
+        ),
+  );
+}
 function VocabPicker({
   schedule,
   now,

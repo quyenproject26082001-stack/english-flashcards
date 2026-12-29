@@ -194,12 +194,29 @@ const searchText = (s) =>
     .replace(/Đ/g, "D")
     .toLowerCase()
     .trim();
-const SEARCH_INDEX = ALL.map((c) => ({
-  id: c.id,
-  text: searchText(
-    c.w + " " + c.m + " " + (c.forms || []).join(" ") + " " + Vocab.at(c).topic + " " + Vocab.at(c).level,
-  ),
-}));
+const SEARCH_INDEX = ALL.map((card) => {
+  const term = searchText(termOf(card));
+  const meaning = searchText(card.primaryMeaning);
+  const text = searchText([card.w, card.m, ...(card.forms || [])].join(" "));
+  const { topic, level } = Vocab.at(card);
+  return { card, term, meaning, text, group: searchText(topic + " " + level) };
+});
+function searchCards(query, includeGroups = false) {
+  const input = query.trim().toLowerCase().replace(/\s+/g, " ");
+  const key = searchText(input);
+  if (!key) return [];
+  const parts = key.split(" ");
+  const exact = [], folded = [], prefix = [], other = [];
+  for (const { card, term, meaning, text, group } of SEARCH_INDEX) {
+    // Keep “go” and “gỗ” distinct at the top, while still accepting unaccented Vietnamese.
+    if (term === input || (meaning === key && card.primaryMeaning.toLowerCase() === input)) exact.push(card);
+    else if (term === key || meaning === key) folded.push(card);
+    else if (term.startsWith(key) || meaning.startsWith(key)) prefix.push(card);
+    else if (parts.every((part) => text.includes(part) || (includeGroups && group.includes(part))))
+      other.push(card);
+  }
+  return exact.concat(folded, prefix, other);
+}
 const matchesSearch = (text, query) =>
   searchText(query)
     .split(/\s+/)
@@ -362,7 +379,9 @@ function ToeicFlashcards() {
   }, [mockStart, page, writing.active]);
   const [speaking, setSpeaking] = useState(() => Speaking.restore());
   const [grammar, setGrammar] = useState(() => Grammar.restore());
+  const previousPage = React.useRef("words");
   const goPage = (tab) => {
+    if (tab === "speaking") previousPage.current = page;
     gmMove();
     setPage(tab);
   };
@@ -688,13 +707,7 @@ function ToeicFlashcards() {
     if (!loaded || !currentCardId) return;
     setRecent((items) => recentEntries([...items, { id: currentCardId, at: Date.now(), mode, cat }]));
   }, [loaded, currentCardId, mode, cat]);
-  const searchResults = useMemo(
-    () =>
-      searchText(searchQuery)
-        ? SEARCH_INDEX.filter((item) => matchesSearch(item.text, searchQuery)).map((item) => BY_ID[item.id])
-        : [],
-    [searchQuery],
-  );
+  const searchResults = useMemo(() => searchCards(searchQuery, true), [searchQuery]);
   const start = (m, c, mix, subset) => {
     stopSpeaking();
     const keep = (x) =>
@@ -803,7 +816,7 @@ function ToeicFlashcards() {
     const h = (e) => {
       if (page !== "words") return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
-      if (e.target.closest?.(".meaning-panel")) return;
+      if (e.target.closest?.(".meaning-panel, .vc-lookup")) return;
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key === " " && !done && !typedModes.has(mode)) {
@@ -817,6 +830,15 @@ function ToeicFlashcards() {
   const status = card && res[card.id];
   const pct = deck.length ? Math.round((Math.min(idx, deck.length) / deck.length) * 100) : 0;
   const btn = "rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors";
+  if (loaded && page === "speaking") {
+    return h("div", { className: "min-h-screen bg-slate-100 p-4 flex justify-center" },
+      h("div", { className: "w-full max-w-md" },
+        saveMsg && h("small", { role: "status" }, saveMsg),
+        h(SpeakingView, { now: reviewNow, state: speaking, update: setSpeaking, openLesson,
+          importProgress, exportProgress, leave: () => goPage(previousPage.current) }),
+      ),
+    );
+  }
   return React.createElement(
     "div",
     { className: "min-h-screen bg-slate-100 text-slate-900 p-4 flex justify-center" },
@@ -859,9 +881,6 @@ function ToeicFlashcards() {
         ),
       ),
       loaded && h(EnglishNav, { page, go: goPage }),
-      loaded &&
-        page === "speaking" &&
-        h(SpeakingView, { now: reviewNow, state: speaking, update: setSpeaking, openLesson, importProgress }),
       loaded && page === "writing" && h(WritingView, { state: writing, update: setWriting }),
       loaded &&
         page !== "writing" &&
@@ -881,6 +900,7 @@ function ToeicFlashcards() {
         h(
           React.Fragment,
           null,
+          loaded && !pickerOpen && h(WordLookup, { openCard }),
           loaded && !pickerOpen && h(DailyStudy, {
             days: daily, now: reviewNow, schedule, start, openCard, view: wordView, unit, scores, res,
           }),

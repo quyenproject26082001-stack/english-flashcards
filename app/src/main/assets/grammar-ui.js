@@ -76,7 +76,9 @@ function GrammarPlain({ ex, rule }) {
     gh(
       "div",
       { className: "gm-line" },
-      gh("strong", null, ex.sentence),
+      gh("strong", { lang: "en" }, ex.marked
+        ? ex.marked.split(/[\[\]]/).map((part, i) => i % 2 ? gh("mark", { key: i }, part) : part)
+        : ex.sentence),
       gmButton("▶", () => speak(ex.sentence, setMsg), "sound", { "aria-label": "Nghe câu mẫu" }),
     ),
     gh("p", null, ex.vi),
@@ -86,88 +88,118 @@ function GrammarPlain({ ex, rule }) {
   );
 }
 function GramAnalysis({ ex, lesson }) {
-  const start = ex.sentence.indexOf(ex.key);
-  const parts = [
-    ["Phần trước", ex.sentence.slice(0, start)],
-    ["Cấu trúc đích", ex.key],
-    ["Phần sau", ex.sentence.slice(start + ex.key.length)],
-  ];
+  // Split at the actual blank. A substring search would find the a inside Mai.
+  const [before, after] = ex.gap.split("____");
   return gh(
     "details",
     { className: "gm-lookup" },
     gh("summary", null, "Phân tích cấu trúc"),
-    parts
-      .filter(([, s]) => s.trim().match(/[a-z]/i))
-      .map(([title, text]) => gh("p", { key: title }, gh("b", null, title + " · "), text)),
-    gh("p", null, lesson.rule),
-    gh("small", null, "So sánh với dạng không phù hợp trong câu này · " + ex.options.slice(1).join(" / ")),
+    gh("p", { className: "gm-formula" }, lesson.formula),
+    gh("p", { lang: "en" }, before, gh("mark", null, ex.key), after),
+    gh("p", null, ex.rule || lesson.rule),
   );
 }
 function GrammarLesson({ lesson: x, g, go, begin, open }) {
-  const [v, setV] = useState(0);
-  const ex = x.examples[v];
-  const n = Grammar.count(g, x.id);
+  const [tab, select] = useState(0);
+  const [draft, write] = useState("");
+  const [writing, setWriting] = useState(false);
+  const { unit, study } = x;
+  const steps = ["Hiểu bài", "So sánh", "Vận dụng"];
+  const siblings = Grammar.relatedIds(x).map((id) => Grammar.index.get(id));
+  const keys = Grammar.lessonSet(x, g);
   const pos = Grammar.lessons.indexOf(x);
   const [total = 0, ok = 0] = g.records[x.id] || [];
-  const related = Grammar.rewrite.filter((item) => item.base === x.id);
+  const switchTab = (i) => {
+    stopSpeaking();
+    select(i);
+  };
   return gh(
     "div",
     null,
     gmButton("‹ " + x.level + " · Danh sách bài", () => go("grammar"), "link"),
     gh(
       "section",
-      { className: "gm-card" },
-      gh("small", null, x.id + "   /   " + x.group),
+      { className: "gm-card gm-unit" },
+      gh("small", null, x.id + "  ·  " + unit.title),
       gh("h2", null, x.title),
-      gh("p", { className: "gm-rule" }, x.rule),
-      gh(
+      gh("div", { className: "gm-steps" }, steps.map((step, i) =>
+        gmButton(step, () => switchTab(i), tab === i ? "chosen" : "", {
+          key: step, "aria-pressed": tab === i,
+        }),
+      )),
+      tab === 0 && gh(
         "div",
-        { className: "gm-line" },
-        gh("b", null, "Ví dụ " + (v + 1) + " / 10"),
-        gmButton(
-          "Đổi câu ↻",
-          () => {
-            stopSpeaking();
-            setV((v + 1) % 10);
-          },
-          "link",
-        ),
+        null,
+        gh("h3", null, "Dùng khi nào?"),
+        gh("p", null, x.rule),
+        gh("p", { className: "gm-formula" }, x.formula),
+        gh(GrammarPlain, { ex: study }),
+        gh("h3", null, "Lỗi dễ mắc"),
+        gh("p", { className: "gm-incorrect", lang: "en" }, "✗ ", study.incorrect),
+        gh("p", { className: "gm-good", lang: "en" }, "✓ ", study.key),
+        gh("small", null, unit.comparison),
+        gh(GramAnalysis, { ex: study, lesson: x }),
+        gmButton("So sánh cách dùng →", () => switchTab(1), "wide"),
       ),
-      gh(GrammarPlain, { ex }),
-      gh(GramAnalysis, { ex, lesson: x }),
-      gh("p", null, n + " / 10 ví dụ đã trả lời đúng · " + ok + " / " + total + " lượt đúng"),
-      gmMeter(n, 10),
-    ),
-    gh(
-      "section",
-      { className: "gm-card" },
-      gh("h3", null, "Luyện ngay"),
-      gh(
+      tab === 1 && gh(
         "div",
-        { className: "gm-grid" },
-        Grammar.modes
-          .slice(0, 6)
-          .map((label, i) =>
-            gmButton(
-              label,
-              () => begin(shuffle(Grammar.idsFor(x, i)), label + " · " + x.title),
-              i === 0 ? "strong" : "",
-              { key: i },
-            ),
+        null,
+        gh("p", { className: "gm-note" }, unit.comparison),
+        [x, ...siblings].map((item) =>
+          gh("div", { className: "gm-example", key: item.id },
+            item === x ? gh("h3", null, item.title) :
+              gmButton(item.title + " →", () => open(item), "link"),
+            gh(GrammarPlain, { ex: item.study }),
+            gh("small", null, item.rule),
           ),
-      ),
-      ...related.map((r) =>
-        gmButton(
-          "Viết lại câu · 10 câu",
-          () => begin(shuffle(Grammar.idsFor(r, 6)).slice(0, 10), x.title),
-          "wide",
-          { key: r.id },
         ),
+        gmButton("Thử tự diễn đạt →", () => switchTab(2), "wide"),
+      ),
+      tab === 2 && gh(
+        "div",
+        null,
+        gh("h3", null, unit.title),
+        gh("p", { className: "gm-note" }, unit.apply),
+        gh("div", { className: "gm-grid" }, ["Speaking", "Writing"].map((title, i) =>
+          gmButton(title, () => setWriting(!!i), writing === !!i ? "chosen" : "", {
+            key: title, "aria-pressed": writing === !!i,
+          }),
+        )),
+        gh("p", null, writing
+          ? "Viết một đoạn ngắn. Dùng mẫu đang học và thêm một chi tiết làm rõ ý."
+          : "Nói bằng lời của bạn, rồi nói lại với một chi tiết khác. Thử nói liền mạch trước khi xem mẫu."),
+        gh("p", { className: "gm-formula" }, x.formula),
+        writing && gh("textarea", {
+          "aria-label": "Đoạn viết thử", rows: 4, value: draft, maxLength: 1500,
+          placeholder: "Viết bằng tiếng Anh…", onChange: (event) => write(event.target.value),
+        }),
+        gh("small", null, "Tự kiểm tra · " + unit.comparison),
+        gh("details", { key: String(writing) },
+          gh("summary", null, "Đối chiếu cách diễn đạt"),
+          gh(GrammarPlain, { ex: study }),
+          gh(GrammarPlain, { ex: siblings[0].study }),
+        ),
+        gh("small", null, "Luyện kỹ năng IELTS · Không chấm band. Bản nháp chỉ giữ khi đang mở bài này."),
       ),
     ),
-    gh(
-      "div",
-      { className: "gm-grid" },
+    gh("section", { className: "gm-card" },
+      gh("h3", null, "Luyện theo tình huống"),
+      gh("p", null, "Phân biệt các cấu trúc trong nhóm. Mỗi câu được tính cho đúng chủ điểm của nó."),
+      gmButton("Luyện " + keys.length + " câu →", () => begin(keys, unit.title), "wide strong"),
+      gh("details", null,
+        gh("summary", null, "Chọn một dạng luyện"),
+        gh("div", { className: "gm-grid" }, Grammar.modes.slice(0, 6).map((name, i) =>
+          gmButton(name, () => begin(Grammar.lessonSet(x, g, i), name + " · " + unit.title), "", { key: name }),
+        )),
+        ...Grammar.rewrite.filter((r) => r.base === x.id).map((r) =>
+          gmButton("Viết lại câu · 10 câu", () => begin(shuffle(Grammar.idsFor(r, 6)).slice(0, 10), x.title),
+            "wide", { key: r.id }),
+        ),
+      ),
+      gh("small", null, x.title + " · " + Grammar.count(g, x.id) + "/10 mốc · " + ok + "/" + total + " lượt đúng"),
+      gmMeter(Grammar.count(g, x.id), 10),
+    ),
+    gh("div", { className: "gm-grid" },
       gmButton("← Bài trước", () => open(Grammar.lessons[pos - 1]), "", { disabled: pos === 0 }),
       gmButton("Bài sau →", () => open(Grammar.lessons[pos + 1]), "", {
         disabled: pos === Grammar.lessons.length - 1,
@@ -184,13 +216,13 @@ function GrammarLibrary({ g, open, setG }) {
     (x) =>
       (!only || Grammar.count(g, x.id) < 10) &&
       (!clean ||
-        searchText([x.title, x.group, x.rule, x.examples[0].sentence].join(" "))
+        searchText([x.title, x.group, x.rule, x.unit.title, x.formula, x.study.sentence, x.study.vi, x.examples[0].sentence].join(" "))
           .replaceAll("’", "'")
           .includes(clean)),
   );
   const groups = new Map();
   for (const x of visible) {
-    const k = x.level + " · " + x.group;
+    const k = x.level + " · " + x.unit.title;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(x);
   }
@@ -202,12 +234,12 @@ function GrammarLibrary({ g, open, setG }) {
       "section",
       { className: "gm-card" },
       gh("h2", null, "Ngữ pháp theo cấp độ"),
-      gh("p", null, "400 bài · 10 ví dụ mỗi bài. Cấp độ gợi ý để tự học, có thể chuyển tự do."),
+      gh("p", null, Grammar.units.length + " tình huống · " + Grammar.lessons.length + " chủ điểm. Chọn một chủ điểm để học rồi so sánh với các cách dùng gần nhau."),
       gmLevel(g.level, (level) => {
         setG({ ...g, level });
         setQuery("");
       }),
-      gh("small", null, done + " / " + all.length + " bài đã đúng đủ 10 ví dụ"),
+      gh("small", null, done + " / " + all.length + " chủ điểm đã đủ 10 mốc"),
       gmMeter(done, all.length),
       gh("input", {
         value: query,
@@ -229,9 +261,9 @@ function GrammarLibrary({ g, open, setG }) {
         gh(
           "p",
           null,
-          "V là động từ nguyên mẫu. V2 là quá khứ đơn. V3 là quá khứ phân từ. V-ing là dạng thêm ing. Học một quy tắc, so sánh các ví dụ rồi thử điền từ trước khi dịch cả câu.",
+          "S là chủ ngữ, V là động từ, O là tân ngữ, N là danh từ. Sau động từ tình thái, V chỉ dạng nguyên mẫu không to. V2 là quá khứ đơn. V3 là quá khứ phân từ. V-ing là dạng thêm ing. Học một quy tắc, so sánh các ví dụ rồi thử điền từ trước khi dịch cả câu.",
         ),
-        gh("p", null, "Các ví dụ là biến thể của câu mẫu. Một số cấu trúc có thể gặp ở nhiều mức."),
+        gh("p", null, "A1–A2 luyện giao tiếp hằng ngày. B1–B2 nối ý và kể chuyện. C1–C2 luyện sắc thái và lập luận. Mỗi chủ điểm giữ 10 mốc tiến độ, tính chung các dạng luyện."),
         gh(
           "a",
           { href: "https://learnenglish.britishcouncil.org/grammar", target: "_blank", rel: "noreferrer" },
@@ -245,6 +277,7 @@ function GrammarLibrary({ g, open, setG }) {
         "section",
         { className: "gm-card", key: group },
         gh("h3", null, group),
+        gh("small", null, items[0].unit.comparison),
         items.map((x) =>
           gh(
             "button",
@@ -267,7 +300,7 @@ function GrammarPractice({ g, setG, begin }) {
     begin(
       shuffle(list)
         .slice(0, 15)
-        .map((x) => Grammar.idFor(x.id, mode, Math.floor(Math.random() * 10))),
+        .map((x) => Grammar.practiceKey(x, mode, g)),
       level + " · " + Grammar.modes[mode],
     );
   const errors = Object.keys(g.errors);
@@ -296,7 +329,7 @@ function GrammarPractice({ g, setG, begin }) {
       ),
       gmButton(
         "Ôn lỗi sai · tất cả các mức (" + errors.length + ")",
-        () => begin(errors.sort((a, b) => g.errors[a] - g.errors[b]).slice(0, 20), "Ôn lỗi sai"),
+        () => begin(errors.sort((a, b) => g.errors[a] - g.errors[b]).slice(0, 20), "Ôn lỗi sai", null, true),
         "wide",
         { disabled: !errors.length },
       ),
@@ -393,7 +426,7 @@ function GrammarStats({ g, open, vocab }) {
         "section",
         { className: "gm-card", key: level },
         gh("h3", null, CEFR_LEVELS[level].label),
-        gh("p", null, count + " / " + items.length * 10 + " ví dụ đã trả lời đúng ít nhất một lần"),
+        gh("p", null, count + " / " + items.length * 10 + " mốc ngữ pháp đã đạt"),
         gmMeter(count, items.length * 10),
         weak.length > 0 && gh("small", null, "Chủ điểm có tỷ lệ đúng thấp"),
         weak
@@ -479,7 +512,8 @@ function GrammarQuestion({ g, setG, q }) {
               : ex.vi,
     ),
     (mode === 1 || mode === 2) && gh("small", null, ex.vi),
-    mode === 1 && gh("small", null, "Gợi ý · " + (ex.base || ex.key[0] + "…")),
+    mode === 1 && !a.exam && gh("small", null, "Gợi ý · " +
+      (ex.base && Grammar.norm(ex.base) !== Grammar.norm(ex.key) ? ex.base : ex.key[0] + "…")),
     mode === 5 && gmButton("▶ Nghe câu", () => speak(ex.sentence, notify), "wide"),
     msg && gh("p", { role: "status" }, msg),
     graded || compare
@@ -494,6 +528,8 @@ function GrammarQuestion({ g, setG, q }) {
           gh("p", null, "Bạn trả lời · " + ((graded ? a.reply.text : text) || "Bỏ qua")),
           gh("p", null, "Đáp án mẫu · " + q.answer),
           gh(GrammarPlain, { ex, rule: ex.rule || lesson.rule }),
+          lesson.unit && gh("small", null, lesson.title + " · " + lesson.unit.comparison),
+          mode <= 2 && lesson.unit && gh(GramAnalysis, { ex, lesson }),
           mode === 0 &&
             gh(
               "details",
@@ -506,7 +542,7 @@ function GrammarQuestion({ g, setG, q }) {
                   gh("b", null, (i ? "✗ " : "✓ ") + value),
                   ex.forms?.[i] ? " · " + ex.forms[i] : null,
                   gh("small", null, ex.gap.replace("____", value)),
-                  i === 0 ? lesson.rule : null,
+                  i === 0 ? ex.rule || lesson.rule : null,
                 ),
               ),
             ),
@@ -605,7 +641,7 @@ function GrammarRun({ g, setG, go, begin }) {
     gh("small", null, a.label),
     gh("h2", null, a.keys.length - wrong.length + " / " + a.keys.length + " câu đúng"),
     wrong.length > 0 &&
-      gmButton("Làm lại " + wrong.length + " câu sai", () => begin(wrong, "Ôn lại"), "wide strong"),
+      gmButton("Ôn " + wrong.length + " lỗi · đổi câu", () => begin(wrong, "Ôn lại", null, true), "wide strong"),
     gmButton(
       "Chọn bài khác",
       () => {
@@ -634,8 +670,8 @@ function GrammarView({ page, go, g, setG, vocab, lessonId, open }) {
     setG({ ...g, active: next });
     go("run");
   };
-  const begin = (keys, label, testId = null) => {
-    const next = { ...Grammar.session(keys, label, !!testId), testId };
+  const begin = (keys, label, testId = null, retry = false) => {
+    const next = retry ? Grammar.reviewSession(keys, label) : { ...Grammar.session(keys, label, !!testId), testId };
     if (a && a.results.length < a.keys.length) {
       replace(next);
       gmMove();
@@ -719,11 +755,7 @@ function GrammarView({ page, go, g, setG, vocab, lessonId, open }) {
                             shuffle(current)
                               .slice(0, 10)
                               .map((x) =>
-                                Grammar.idFor(
-                                  x.id,
-                                  Math.floor(Math.random() * 4),
-                                  Math.floor(Math.random() * 10),
-                                ),
+                                Grammar.practiceKey(x, Math.floor(Math.random() * 4), g),
                               ),
                             "Học nhanh · " + g.level,
                           ),
@@ -731,7 +763,7 @@ function GrammarView({ page, go, g, setG, vocab, lessonId, open }) {
                       ),
                       gmButton(
                         "Đến hạn · " + due.length,
-                        () => begin(due.slice(0, 20), "Ôn đến hạn"),
+                        () => begin(due.slice(0, 20), "Ôn đến hạn", null, true),
                         "wide",
                         { disabled: !due.length },
                       ),

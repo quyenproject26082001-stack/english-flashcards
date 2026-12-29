@@ -81,6 +81,7 @@ const renderer = require("react-test-renderer");
     "coach.js",
     "study.js",
     "curriculum.js",
+    "grammar-contexts.js",
     "grammar.js",
     "workplace.js",
     "grammar-ui.js",
@@ -136,6 +137,44 @@ const renderer = require("react-test-renderer");
   await flush();
   assert.equal(JSON.parse(saved).res["0-1"], "r");
   assert.equal(JSON.parse(saved).session.deck.length, 3);
+  const lookup = () => root.root.findByProps({ role: "search", "aria-label": "Tra nhanh từ vựng" });
+  const findWord = (value) =>
+    act(async () => lookup().findByType("input").props.onChange({ target: { value } }));
+  const results = () => lookup().findAllByType("strong").map((el) => el.children.join(""));
+  const previewFirst = () =>
+    act(async () => lookup().findByProps({ className: "vc-scroll" }).findAllByType("button")[0].props.onClick());
+  const beforeLookup = JSON.parse(saved);
+  await findWord("gỗ");
+  assert.equal(results()[0], "wood");
+  await findWord("go");
+  assert.equal(results()[0], "go");
+  await findWord("nhan vien");
+  assert.equal(results()[0], "employee");
+  assert.equal(results().length, 20);
+  await click("Xem thêm kết quả");
+  assert(results().length > 20);
+  await findWord("  BANK   statement ");
+  assert.equal(results()[0], "bank statement");
+  await findWord("ngân hàng");
+  assert.equal(results()[0], "bank");
+  await findWord("bank");
+  await previewFirst();
+  const bankCard = run('grammarLexicon.get("bank")');
+  assert.equal(results()[0], bankCard.displayWord);
+  assert(lookup().findAllByType("div").some((node) => node.children.includes(bankCard.m)));
+  await act(async () => lookup().findByProps({ className: "study-ipa" }).findAllByType("button")[1].props.onClick());
+  assert.equal(accentUsed, "bankUS");
+  await click("← Kết quả");
+  assert.equal(results()[0], "bank");
+  await findWord("zzzzzzznotaword");
+  assert(lookup().findByProps({ role: "status" }).children.join("").includes("Không tìm thấy"));
+  await act(async () => lookup().findAllByType("button")[0].props.onClick());
+  assert.equal(lookup().findByType("input").props.value, "");
+  await flush();
+  for (const key of ["session", "daily", "schedule", "res", "recent"]) {
+    assert.deepEqual(JSON.parse(saved)[key], beforeLookup[key], key);
+  }
+  console.log("PASS quick lookup: English, Vietnamese, pagination, preview, IPA and preserved session");
   const ipaButtons = root.root
     .findAllByType("button")
     .filter(
@@ -413,6 +452,29 @@ const renderer = require("react-test-renderer");
     cat: -1,
     session: { deck: ids, idx: 1, cat: -1, mode: "all" },
   });
+  const beforeGrammar = saved;
+  await mount();
+  await click("Ngữ pháp");
+  await act(async () => root.root.findByProps({ children: "Mạo từ a" }).parent.props.onClick());
+  const screenText = () => JSON.stringify(root.toJSON());
+  assert(screenText().includes("a table"));
+  assert(screenText().includes("Could we get an table for two?"));
+  await click("So sánh cách dùng");
+  assert(screenText().includes("an empty table") && screenText().includes("the table"));
+  await click("Thử tự diễn đạt");
+  const trial = root.root.findByProps({ className: "gm-card gm-unit" });
+  await act(async () => trial.findAllByType("button").find((b) => b.children.join("") === "Writing").props.onClick());
+  assert(root.root.findByProps({ "aria-label": "Đoạn viết thử" }));
+  await click("Luyện 6 câu");
+  assert(screenText().includes("Could I borrow ____ pen?"));
+  for (let i = 0; i < 6; i++) {
+    await click("Bỏ qua");
+    await click(i === 5 ? "Xem kết quả" : "Câu tiếp theo");
+  }
+  await click("Ôn 6 lỗi");
+  assert(screenText().includes("Let's get ____ taxi."));
+  await act(async () => root.unmount());
+  saved = beforeGrammar;
   await mount();
   await click("Ngữ pháp");
   await click("Luyện tập");
@@ -445,8 +507,19 @@ const renderer = require("react-test-renderer");
   assert.equal(bank.topics.length, 120);
   assert.equal(new Set(bank.ids.map((k) => bank.item(k).prompt[0])).size, 1200);
   const dict = run("SpeakingIPA");
+  const spokenText = (pairs) => pairs.map(([en]) => en).join(" ");
+  const wordCount = (pairs) => spokenText(pairs).trim().split(/\s+/).length;
+  const checkSamples = (q, min, max) => {
+    const [short, regular, full] = q.answers;
+    assert(wordCount(short) < wordCount(regular) && wordCount(regular) < wordCount(full), q.id);
+    assert(wordCount(full) >= min && wordCount(full) <= max, q.id);
+    assert.equal(new Set(full.map(([en]) => en)).size, full.length, q.id);
+    assert(full.length <= bank.maxProfileLines, q.id);
+    assert(full.every((pair) => pair.length === 2 && pair.every((v) => v.trim() && v.length <= 400)), q.id);
+  };
   for (const id of bank.ids) {
     const q = bank.item(id);
+    checkSamples(q, 20, 60);
     assert.equal(q.answers.length, 3);
     assert.ok(run("Grammar").index.has(q.tip[0]));
     for (const [en, vi] of [q.prompt, ...q.answers.flat(), ...q.phrases]) {
@@ -456,6 +529,13 @@ const renderer = require("react-test-renderer");
     }
   }
   assert.equal(new Set(bank.mock()).size, 12);
+  for (const part of [1, 2, 3]) {
+    assert.equal(new Set(bank.byPart[part].map((t) => t.group)).size, 12);
+    assert.equal(new Set(bank.byPart[part].map((t) => bank.difficulty(t.i))).size, 3);
+  }
+  const singleTopic = bank.mock([bank.topics[52]]);
+  assert.equal(new Set(singleTopic).size, 4);
+  assert(singleTopic.every((key) => key.startsWith("t52-")));
   const versions = bank.ids.flatMap((k) => bank.item(k).answers.map((a) => a.map((p) => p[0]).join(" ")));
   assert.equal(new Set(versions).size, 3600);
   for (const v of versions) {
@@ -538,33 +618,46 @@ const renderer = require("react-test-renderer");
   await click("Đã trả lời →");
   await click("Kết thúc");
   assert(JSON.stringify(root.toJSON()).includes("Kết thúc phỏng vấn"));
-  assert.equal(bank.valid.size, 1230);
-  assert.equal(bank.partIds[2].length, 6);
-  assert.equal(bank.partIds[3].length, 24);
+  assert.equal(bank.valid.size, 1800);
+  assert.equal(bank.partIds[2].length, 120);
+  assert.equal(bank.partIds[3].length, 480);
   const ipaCheck = ([en, vi]) => {
     assert(en && vi && en.length <= 400 && vi.length <= 400);
     for (const word of en.toLowerCase().match(/[a-z]+(?:'[a-z]+)*/g) || [])
       assert(dict[word]?.[0] && dict[word][1], word);
   };
   for (const part of [2, 3]) {
+    assert.equal(bank.byPart[part].filter((t) => !t.compact).length, 6);
+    assert.equal(new Set(bank.partIds[part].map((k) => bank.item(k).prompt[0])).size, bank.partIds[part].length);
     for (const key of bank.partIds[part]) {
       const q = bank.item(key);
       assert.equal(q.part, part);
       assert.equal(bank.topicIds(part, q.t.i)[q.j], key);
       assert.equal(q.points.length, part === 2 ? 4 : 0);
+      if (q.t.compact) {
+        assert.equal(q.answers.length, 3);
+        checkSamples(q, part === 2 ? 40 : 12, part === 2 ? 190 : 120);
+        assert.equal(bank.topicIds(3, q.t.i).length, 4);
+        assert.equal(bank.topicIds(1, q.t.i).length, 10);
+        [q.prompt, ...q.points, ...q.answers.flat()].forEach(ipaCheck);
+        continue;
+      }
       assert.equal(q.answers.length, 3);
       [q.prompt, ...q.points, ...q.answers.flat(), ...q.phrases].forEach(ipaCheck);
-      const full = q.answers[2].map(([en]) => en).join(" ");
+      const full = spokenText(q.answers[2]);
       if (part === 2) {
-        assert(full.split(/\s+/).length >= 140);
+        checkSamples(q, 200, 250);
         assert.equal(bank.topicIds(3, q.t.i).length, 4);
       } else {
+        checkSamples(q, 70, 110);
         for (const [phrase] of q.phrases) assert(full.toLowerCase().includes(phrase), phrase);
       }
     }
   }
   assert.equal(bank.developerWork.length, 10);
   for (const examples of bank.developerWork) {
+    const target = examples[bank.bands.indexOf("7.0")];
+    assert(wordCount(target) >= 40 && wordCount(target) <= 60);
     assert.equal(new Set(examples.map((pairs) => pairs.map(([en]) => en).join(" "))).size, 7);
     examples.flat().forEach(ipaCheck);
   }
@@ -597,6 +690,95 @@ const renderer = require("react-test-renderer");
   await click("Về Speaking");
   await changeBand("6.5");
   await click("Part 2");
+  const filterBy = (label, value) => act(async () =>
+    root.root.findByProps({ "aria-label": label }).props.onChange({ target: { value } }));
+  const screen = () => JSON.stringify(root.toJSON());
+  assert(!screen().includes("Chuyển phần học"));
+  for (const topic of bank.topics) {
+    const parts = bank.fullMock([topic]);
+    assert.deepEqual(Array.from(parts, (list) => list.length), [12, 1, 4]);
+    assert.equal(new Set(parts.flat()).size, 17);
+    assert(parts[0].every((key) => bank.item(key).t.i !== topic.i));
+    assert(parts.slice(1).flat().every((key) => bank.item(key).t.i === topic.i));
+  }
+  // Advance only the speaking clock, leaving the real application's other timers alone.
+  const realInterval = context.setInterval;
+  let tick;
+  context.setInterval = (callback, ms) => {
+    if (ms !== 500) return realInterval(callback, ms);
+    tick = callback;
+    return null;
+  };
+  run("globalThis.realNow = Date.now; globalThis.examTime = Date.now(); Date.now = () => examTime");
+  const advance = (seconds) => act(async () => {
+    run("examTime += " + seconds * 1000);
+    tick();
+  });
+  await click("Thi thử 3 Part");
+  await advance(300);
+  assert(screen().includes("Part 2/3") && screen().includes("Chuẩn bị"));
+  await advance(60);
+  assert(root.root.findByType("textarea").props.readOnly);
+  await advance(120);
+  assert(screen().includes("Part 3/3"));
+  await advance(300);
+  assert(screen().includes("0 / 17 câu · 13:00"));
+  await click("Về Speaking");
+  await click("Thi thử 3 Part");
+  await click("Dừng thi");
+  assert(screen().includes("0 / 17 câu"));
+  await click("Về Speaking");
+  run("Date.now = realNow");
+  context.setInterval = realInterval;
+  await click("Part 2");
+  await filterBy("Loại đề", "solo");
+  await click("7.0–8.0+");
+  await filterBy("Tìm chủ đề", "chương trình nhỏ");
+  assert(screen().includes("1 / 120 chủ đề"));
+  await click("6.0–6.5");
+  assert(screen().includes("Không tìm thấy"));
+  await click("7.0–8.0+");
+  await click("Thi thử 3 Part");
+  assert(screen().includes("Part 1/3"));
+  for (let i = 0; i < 12; i++) await click("Đã trả lời →");
+  assert(screen().includes("Part 2/3") && screen().includes("Describe a small program"));
+  await click("Bắt đầu nói ngay");
+  await click("Đã trả lời →");
+  assert(screen().includes("Part 3/3") && screen().includes("Should all children learn to code?"));
+  for (let i = 0; i < 4; i++) await click("Đã trả lời →");
+  assert(screen().includes("17 / 17 câu"));
+  await act(async () => root.root.findAllByProps({ className: "sp-question" })[12].props.onClick());
+  assert(screen().includes("Describe a small program"));
+  await click("← Quay lại");
+  assert(screen().includes("Tổng kết thi thử 3 Part"));
+  await click("Về Speaking");
+  assert(screen().includes("1 / 120 chủ đề"));
+  assert.equal(root.root.findByProps({ "aria-label": "Loại đề" }).props.value, "solo");
+  await click("Bốc thẻ ngẫu nhiên");
+  assert(screen().includes("Describe a small program"));
+  await click("Kết thúc");
+  await act(async () => root.root.findByProps({ className: "sp-question" }).props.onClick());
+  assert(screen().includes("Có mẫu tham khảo"));
+  await click("Xem bài mẫu");
+  await click("▶ Cả đoạn");
+  assert.equal(accentUsed, spokenText(bank.item("p2-52-0").answers[1]) + "US");
+  await click("Ẩn bài mẫu");
+  await click("Soạn câu trả lời");
+  await filterBy("English 1", "I built a small game.");
+  await click("Lưu riêng");
+  await click("▶ Cả đoạn");
+  assert.equal(accentUsed, "I built a small game.US");
+  await click("Cùng chủ đề · Part 3");
+  await click("Luyện 4 câu");
+  assert(screen().includes("Should all children learn to code?"));
+  await click("Đã luyện →");
+  await flush();
+  assert.equal(JSON.parse(saved).speaking.practice["p3-52-0"].count, 2);
+  await click("← Quay lại");
+  await click("← Chủ đề");
+  await click("Xóa bộ lọc");
+  await click("Part 2");
+  await filterBy("Loại đề", "sample");
   await click("Bốc thẻ ngẫu nhiên");
   const memo = root.root.findByType("textarea");
   await act(async () => memo.props.onChange({ target: { value: "a private note" } }));
@@ -613,6 +795,17 @@ const renderer = require("react-test-renderer");
   assert.equal(spokenProgress.band, "6.5");
   assert.equal(spokenProgress.practice[cueId].count, 1);
   assert(!saved.includes("a private note"));
+  const cue = bank.item(cueId);
+  await act(async () => root.root.findByProps({ className: "sp-question" }).props.onClick());
+  await changeBand("7.0");
+  await click("▶ Cả đoạn");
+  assert.equal(accentUsed, spokenText(cue.answers[2]) + "US");
+  await click("Sửa câu riêng");
+  assert.equal(root.root.findAllByType("textarea").length, cue.answers[2].length * 2);
+  await click("Lưu riêng");
+  assert.equal(JSON.stringify(JSON.parse(profile)[cueId]), JSON.stringify(cue.answers[2]));
+  await act(async () => bank.importProfile({ answers: { [cueId]: cue.answers[2] } }));
+  assert.throws(() => bank.importProfile({ answers: { [cueId]: [...cue.answers[2], ...cue.answers[2]] } }));
   await click("Cùng chủ đề · Part 3");
   await click("Luyện 4 câu");
   await changeBand("7.0");
@@ -642,7 +835,7 @@ const renderer = require("react-test-renderer");
   assert(JSON.stringify(root.toJSON()).includes("0:30"));
   assert(!JSON.stringify(root.toJSON()).includes("▶ Cả đoạn"));
   console.log(
-    "PASS Speaking: band targets, bilingual tasks, UK/US IPA, timed cue, related discussion and reviews",
+    "PASS Speaking: 120 linked topics, full exam, automatic transitions, early exit, band targets, bilingual tasks, UK/US IPA, timed cue, related discussion and reviews",
   );
   await act(async () => root.unmount());
   console.log("PASS v5: speaking content, IPA, profile isolation, accents, audio controls, mock, backup");
@@ -725,7 +918,7 @@ const renderer = require("react-test-renderer");
   assert.equal(restoredWriting.drafts.mock.index, 1);
   assert.deepEqual([...restoredWriting.drafts.mock.texts], ["My report.", "My essay."]);
   await click("Speaking");
-  await click("Writing");
+  await click("← Trở về");
   await wrClick("Task 1 ·");
   assert.equal(root.root.findByProps({ "aria-label": "Bài viết tiếng Anh" }).props.value, "My report.");
   await wrClick("Nộp cả hai bài");
@@ -837,6 +1030,13 @@ const renderer = require("react-test-renderer");
   await click("Kiểm tra từ vựng");
   assert.equal(root.root.findAllByType(run("MeaningLesson")).length, 0);
   assert.equal(root.root.findAllByType(run("MeaningPanel")).length, 0);
+  await findWord("bank");
+  await previewFirst();
+  await click("Mở thẻ gốc");
+  await flush();
+  const opened = JSON.parse(saved).session;
+  assert.equal(opened.deck[opened.idx], bankCard.id);
+  assert.equal(lookup().findByType("input").props.value, "");
   await act(async () => root.unmount());
   console.log("PASS core meanings: 1000 linked cards, 4000 clues, search, quiz, audio and isolated progress");
   process.exit(0);

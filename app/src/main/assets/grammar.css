@@ -33,3 +33,14 @@
 .gm-tiles button:disabled{visibility:hidden}
 .gm [type=checkbox]{accent-color:#4338ca;width:17px;height:17px;vertical-align:middle}
 .gm button,.gm-nav button,.gm-shortcut{touch-action:manipulation}
+
+/* Situations, examples and independent practice */
+.gm .gm-steps{display:flex;gap:4px;background:#f1f5ff;border-radius:14px;padding:4px;margin:14px 0}
+.gm .gm-steps button{flex:1;min-width:0;padding:9px 3px;border:0;font-size:14px}
+.gm .gm-formula{padding:10px 12px;border-radius:12px;background:#eef2ff;color:#3730a3;font-weight:700}
+.gm mark{background:#c4f2e5;color:#07594c;padding:1px 3px;border-radius:5px}
+.gm .gm-unit .gm-answer{margin:10px 0 16px}
+.gm .gm-unit textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit;border:1px solid #cbd5e1;border-radius:12px;padding:12px}
+.gm .gm-example{margin:12px 0;border-bottom:1px solid #e2e8f0}
+.gm .gm-example .gm-answer{margin:0}
+.gm .gm-incorrect{color:#a13924}

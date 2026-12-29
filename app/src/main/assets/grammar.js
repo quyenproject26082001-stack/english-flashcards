@@ -194,7 +194,7 @@ const Grammar = (() => {
           much: "Chỉ lượng của danh từ không đếm được",
           since: "Chỉ mốc bắt đầu khi nói về thời gian",
           for: "Có thể chỉ khoảng thời gian",
-          who: "Đại từ quan hệ chỉ người",
+          who: en.endsWith("?") || en.includes("? ") ? "Đại từ nghi vấn hỏi người" : "Đại từ quan hệ chỉ người",
           whose: "Từ chỉ sở hữu",
           where: "Hỏi hoặc chỉ nơi chốn",
           when: "Hỏi hoặc chỉ thời gian",
@@ -232,6 +232,48 @@ const Grammar = (() => {
       index.set(id, x);
     }
   }
+  // The first ten variants are stable for saved sessions. New material starts at 10.
+  // A study example is never a question in its own practice set.
+  const units = [];
+  let unit;
+  for (const line of grammarContexts.trim().split("\n")) {
+    if (line.startsWith("=")) {
+      const [level, title, comparison, apply] = line.slice(1).split("|");
+      unit = { level, title, comparison, apply, ids: [] };
+      units.push(unit);
+      continue;
+    }
+    const [id, formula, marked, vi, wrong, ...drills] = line.split("|");
+    const lesson = index.get(id);
+    const key = marked.match(/\[([^\]]+)\]/)[1];
+    const gap = marked.replace("[" + key + "]", "____").replace(/[\[\]]/g, "");
+    const study = {
+      marked, vi, key, gap, wrong,
+      sentence: gap.replace("____", key),
+      incorrect: gap.replace("____", wrong),
+    };
+    const extra = [];
+    for (let i = 0; i < drills.length; i += 2) {
+      const ex = parse(drills[i], drills[i + 1], i / 2, false);
+      if (id === "A1-14" && i > 0)
+        ex.rule = "Ở đây nói chung về cả nhóm. Dùng danh từ số nhiều và bỏ mạo từ. A và an chỉ dùng với danh từ đếm được số ít.";
+      extra.push(ex);
+    }
+    unit.ids.push(id);
+    Object.assign(lesson, { unit, study, formula, extra });
+  }
+  function relatedIds(lesson) {
+    const ids = lesson.unit.ids;
+    const related = {
+      "A1-11": ["A2-54"], "A1-12": ["A2-53"], "A1-13": ["A1-14"],
+      "A2-10": ["B2-07", "B2-08"], "B2-07": ["A2-10"], "B2-08": ["A2-10"],
+      "A2-53": ["A1-12", "A2-54"], "A2-54": ["A1-11", "A2-53"],
+      "B1-19": ["A2-49", "B2-11"], "B2-11": ["B1-19"],
+      "B1-54": ["B2-20"], "B2-20": ["B1-54"],
+    };
+    return [...new Set([...(related[lesson.id] || []), ...ids])].filter((k) => k !== lesson.id);
+  }
+
   // Meaning-preserving transformations. Each contains a source and a target frame.
   const conversions = [
     [
@@ -471,7 +513,7 @@ const Grammar = (() => {
       idFor(id, mode, variant) !== key
     )
       return null;
-    const ex = lesson.examples[variant];
+    const ex = lesson.examples[variant] || (variant >= 10 && lesson.extra?.[variant - 10]);
     if (!ex) return null;
     return {
       key,
@@ -485,6 +527,62 @@ const Grammar = (() => {
   }
   const topicLevels = (l) => lessons.filter((x) => !l || x.level === l);
   const idsFor = (unit, mode) => unit.examples.map((_, v) => idFor(unit.id, mode, v));
+  // Mix neighbouring structures. Once a learner has seen the new examples,
+  // prefer uncompleted slots before cycling back to the same wording.
+  function practiceKey(lesson, mode, data) {
+    const [attempts = 0, , bits = 0] = data.records[lesson.id] || [];
+    const count = lesson.extra.length;
+    // Stagger the older variants so neighbouring lessons do not all start with Alex.
+    const offset = Number(lesson.id.slice(3)) % (10 - count);
+    const order = Array.from({ length: 10 }, (_, i) =>
+      i < count ? 10 + i : count + ((i - count + offset) % (10 - count)),
+    );
+    const open = order.filter((n) => !(bits & (1 << (n % 10))));
+    const choices = open.length ? open : order;
+    const turn = attempts - (10 - open.length);
+    return idFor(lesson.id, mode, choices[Math.max(0, turn) % choices.length]);
+  }
+  function lessonSet(lesson, data, mode) {
+    const ids = [lesson.id, ...lesson.unit.ids.filter((k) => k !== lesson.id)];
+    const mixed = mode === undefined;
+    const round = data.records["A1-11"]?.[0] || 0;
+    if (mixed && lesson.unit.ids[0] === "A1-11" && round < 2) {
+      // Include zero article and silent h. Pair each item with a fresh retry.
+      return [["A1-11", 10], ["A1-12", 10], ["A1-13", 10], ["A1-12", 12], ["A1-14", 11], ["A2-53", 10]]
+        .map(([id, n]) => idFor(id, 0, n + round));
+    }
+    return ids.map((id, i) => practiceKey(index.get(id), mixed ? [0, 1, 2, 3, 0, 1, 2][i] : mode, data));
+  }
+  function reviewSession(errors, label) {
+    const used = new Set(errors);
+    const keys = errors.map((key) => {
+      const q = task(key);
+      if (q.lesson.workplace) return key;
+      const unit = index.get(key.split(":")[0]);
+      const n = q.variant;
+      const choices = q.mode === 6
+        ? Array.from({ length: 99 }, (_, i) => (n + 11 + i) % 100)
+        : [
+            ...(q.id === "A1-14" && n >= 11 ? [n === 11 ? 12 : 11] : []),
+            ...unit.extra.map((_, i) => 10 + ((Math.max(0, n - 9) + i) % unit.extra.length)),
+            ...unit.examples.map((_, i) => (n + 1 + i) % 10),
+          ];
+      const next = choices.map((v) => idFor(unit.id, q.mode, v)).find((k) => !used.has(k));
+      if (next) used.add(next);
+      return next || key;
+    });
+    return { ...session(keys, label), retryOf: errors };
+  }
+  function matches(q, text) {
+    const entered = norm(text);
+    const expected = norm(q.answer);
+    if (entered === expected) return true;
+    if (q.mode !== 1 && q.mode !== 2) return false;
+    const expand = (s) => s.replace(/\bwon't\b/g, "will not").replace(/\bcan't\b/g, "cannot")
+      .replace(/\b(is|are|was|were|do|does|did|have|has|had|should|would|could|must|need)n't\b/g, "$1 not");
+    return expand(entered) === expand(expected);
+  }
+
   function paper(level, num) {
     // Repeatable paper, rotating topic and variant. No dependency on device RNG.
     let seed = (levels.indexOf(level) + 2) * 1009 + num;
@@ -543,6 +641,9 @@ const Grammar = (() => {
           : null;
       data.active = {
         ...session(s.keys, String(s.label || "Luyện tập").slice(0, 100), !!s.exam),
+        retryOf: !s.exam && Array.isArray(s.retryOf) && s.retryOf.length === s.keys.length &&
+          s.retryOf.every((k, i) => task(k) && k.split(":")[0] === s.keys[i].split(":")[0] &&
+            task(k).mode === task(s.keys[i]).mode) ? s.retryOf : undefined,
         inputs: s.results.map((_, i) => (typeof s.inputs?.[i] === "string" ? s.inputs[i].slice(0, 400) : "")),
         results: s.results,
         reply,
@@ -558,11 +659,14 @@ const Grammar = (() => {
     const run = g.active;
     if (!run || run.reply || run.results.length === run.keys.length) return g;
     const q = task(run.keys[run.results.length]);
-    const valid = manual ?? norm(text) === norm(q.answer);
+    const valid = manual ?? matches(q, text);
     const results = [...run.results, Number(valid)];
     const [attempts, right, bits] = g.records[q.id] || [0, 0, 0];
     const errors = { ...g.errors },
       tests = { ...g.tests };
+    // Resolve the original error only after its replacement has been attempted.
+    const original = run.retryOf?.[run.results.length];
+    if (original) delete errors[original];
     if (valid) delete errors[q.key];
     else errors[q.key] = now + 600000;
     const record = [attempts + 1, right + Number(valid), valid ? bits | (1 << q.variant % 10) : bits];
@@ -586,6 +690,11 @@ const Grammar = (() => {
   }
   return {
     lessons,
+    units,
+    relatedIds,
+    lessonSet,
+    practiceKey,
+    reviewSession,
     levels,
     index,
     modes,

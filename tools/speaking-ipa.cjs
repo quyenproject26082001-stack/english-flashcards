@@ -15,6 +15,7 @@ function add(str) {
   for (const w of str.toLowerCase().match(/[a-z]+(?:'[a-z]+)*/g) || []) terms.add(w);
 }
 // Supplemental vocabulary for learner-written answers, including places and inflections.
+add("doodling fan generally instrumental messaging prints stargazing subtitled tempting trends trickier weakness");
 add(
   "IELTS TOEIC London Paris Hanoi Beijing Seoul Tokyo Singapore Bangkok Sydney Canada Spain China Japan Vietnam Thailand Britain Germany America France Australian German French Korean Japanese Vietnamese Italian countries cities travel",
 );
