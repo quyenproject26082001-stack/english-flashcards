@@ -504,14 +504,24 @@ const renderer = require("react-test-renderer");
   await act(async () => root.unmount());
   console.log("PASS v4: grammar self-assessment, progress, vocabulary switch, backup and resume");
   const bank = run("Speaking");
+  assert.deepEqual(Array.from(bank.bands), ["6.5", "7.0", "7.5", "8.0+"]);
+  assert.equal(bank.goals.length, bank.bands.length);
+  assert.equal(bank.drills.length, bank.bands.length);
+  assert(bank.ranges.every((range) => parseFloat(range) >= 6.5));
+  for (const band of ["5.0", "5.5", "6.0", ...bank.bands]) {
+    const state = bank.restore({band, stars: ["p2-52-0"], practice: {"t10-0": {count: 3, at: 100}}});
+    assert.equal(state.band, Number(band) < 6.5 ? "6.5" : band);
+    assert.equal(state.practice["t10-0"].count, 3);
+    assert.equal(state.stars[0], "p2-52-0");
+  }
   assert.equal(bank.topics.length, 120);
   assert.equal(new Set(bank.ids.map((k) => bank.item(k).prompt[0])).size, 1200);
   const dict = run("SpeakingIPA");
   const spokenText = (pairs) => pairs.map(([en]) => en).join(" ");
   const wordCount = (pairs) => spokenText(pairs).trim().split(/\s+/).length;
   const checkSamples = (q, min, max) => {
-    const [short, regular, full] = q.answers;
-    assert(wordCount(short) < wordCount(regular) && wordCount(regular) < wordCount(full), q.id);
+    const [regular, full] = q.answers;
+    assert(wordCount(regular) < wordCount(full), q.id);
     assert(wordCount(full) >= min && wordCount(full) <= max, q.id);
     assert.equal(new Set(full.map(([en]) => en)).size, full.length, q.id);
     assert(full.length <= bank.maxProfileLines, q.id);
@@ -519,8 +529,8 @@ const renderer = require("react-test-renderer");
   };
   for (const id of bank.ids) {
     const q = bank.item(id);
-    checkSamples(q, 20, 60);
-    assert.equal(q.answers.length, 3);
+    checkSamples(q, 12, 60);
+    assert.equal(q.answers.length, 2);
     assert.ok(run("Grammar").index.has(q.tip[0]));
     for (const [en, vi] of [q.prompt, ...q.answers.flat(), ...q.phrases]) {
       assert.ok(en && vi && !en.includes("undefined"));
@@ -537,7 +547,7 @@ const renderer = require("react-test-renderer");
   assert.equal(new Set(singleTopic).size, 4);
   assert(singleTopic.every((key) => key.startsWith("t52-")));
   const versions = bank.ids.flatMap((k) => bank.item(k).answers.map((a) => a.map((p) => p[0]).join(" ")));
-  assert.equal(new Set(versions).size, 3600);
+  assert.equal(new Set(versions).size, 2400);
   for (const v of versions) {
     assert(!v.includes("~") && !v.includes("undefined"));
     assert.equal(bank.pauses(v).replaceAll(" / ", " "), v);
@@ -618,9 +628,28 @@ const renderer = require("react-test-renderer");
   await click("Đã trả lời →");
   await click("Kết thúc");
   assert(JSON.stringify(root.toJSON()).includes("Kết thúc phỏng vấn"));
-  assert.equal(bank.valid.size, 1800);
+  assert.equal(bank.valid.size, 1812);
   assert.equal(bank.partIds[2].length, 120);
-  assert.equal(bank.partIds[3].length, 480);
+  assert.equal(bank.partIds[3].length, 492);
+  for (const topic of bank.byPart[3]) {
+    const ids = bank.topicIds(3, topic.i);
+    assert.equal(ids.length, topic.ids.length);
+    const exam = bank.discussionMock(topic.i);
+    assert.equal(new Set(exam).size, 4);
+    assert(exam.every((id) => ids.includes(id)));
+  }
+  const heatwaves = bank.item("p3-90-4");
+  assert(heatwaves.prompt[0].includes("heatwaves"));
+  assert(heatwaves.phrases.length > 0);
+  assert.equal(bank.restore({ stars: [heatwaves.id] }).stars[0], heatwaves.id);
+  for (const [topicId, phrase] of [
+    [38, "a break that helped me"],
+    [85, "a conversation that surprised me"],
+    [113, "a museum that surprised me"],
+  ]) {
+    const cue = bank.item(bank.topicIds(2, topicId)[0]);
+    for (const answer of cue.answers) assert(answer[0][0].includes(phrase), cue.id);
+  }
   const ipaCheck = ([en, vi]) => {
     assert(en && vi && en.length <= 400 && vi.length <= 400);
     for (const word of en.toLowerCase().match(/[a-z]+(?:'[a-z]+)*/g) || [])
@@ -635,19 +664,19 @@ const renderer = require("react-test-renderer");
       assert.equal(bank.topicIds(part, q.t.i)[q.j], key);
       assert.equal(q.points.length, part === 2 ? 4 : 0);
       if (q.t.compact) {
-        assert.equal(q.answers.length, 3);
-        checkSamples(q, part === 2 ? 40 : 12, part === 2 ? 190 : 120);
-        assert.equal(bank.topicIds(3, q.t.i).length, 4);
+        assert.equal(q.answers.length, 2);
+        checkSamples(q, part === 2 ? 95 : 12, part === 2 ? 190 : 120);
+        assert([4, 5].includes(bank.topicIds(3, q.t.i).length));
         assert.equal(bank.topicIds(1, q.t.i).length, 10);
-        [q.prompt, ...q.points, ...q.answers.flat()].forEach(ipaCheck);
+        [q.prompt, ...q.points, ...q.answers.flat(), ...q.phrases].forEach(ipaCheck);
         continue;
       }
-      assert.equal(q.answers.length, 3);
+      assert.equal(q.answers.length, 2);
       [q.prompt, ...q.points, ...q.answers.flat(), ...q.phrases].forEach(ipaCheck);
-      const full = spokenText(q.answers[2]);
+      const full = spokenText(q.answers[1]);
       if (part === 2) {
         checkSamples(q, 200, 250);
-        assert.equal(bank.topicIds(3, q.t.i).length, 4);
+        assert([4, 5].includes(bank.topicIds(3, q.t.i).length));
       } else {
         checkSamples(q, 70, 110);
         for (const [phrase] of q.phrases) assert(full.toLowerCase().includes(phrase), phrase);
@@ -658,7 +687,7 @@ const renderer = require("react-test-renderer");
   for (const examples of bank.developerWork) {
     const target = examples[bank.bands.indexOf("7.0")];
     assert(wordCount(target) >= 40 && wordCount(target) <= 60);
-    assert.equal(new Set(examples.map((pairs) => pairs.map(([en]) => en).join(" "))).size, 7);
+    assert.equal(new Set(examples.map((pairs) => pairs.map(([en]) => en).join(" "))).size, 4);
     examples.flat().forEach(ipaCheck);
   }
   const legacy = bank.restore({ practice: { "t10-0": { count: 4, at: 100 } } });
@@ -732,12 +761,12 @@ const renderer = require("react-test-renderer");
   context.setInterval = realInterval;
   await click("Part 2");
   await filterBy("Loại đề", "solo");
-  await click("7.0–8.0+");
+  await click("7.5–8.0+");
   await filterBy("Tìm chủ đề", "chương trình nhỏ");
   assert(screen().includes("1 / 120 chủ đề"));
-  await click("6.0–6.5");
+  await click("6.5");
   assert(screen().includes("Không tìm thấy"));
-  await click("7.0–8.0+");
+  await click("7.5–8.0+");
   await click("Thi thử 3 Part");
   assert(screen().includes("Part 1/3"));
   for (let i = 0; i < 12; i++) await click("Đã trả lời →");
@@ -761,7 +790,7 @@ const renderer = require("react-test-renderer");
   assert(screen().includes("Có mẫu tham khảo"));
   await click("Xem bài mẫu");
   await click("▶ Cả đoạn");
-  assert.equal(accentUsed, spokenText(bank.item("p2-52-0").answers[1]) + "US");
+  assert.equal(accentUsed, spokenText(bank.item("p2-52-0").answers[0]) + "US");
   await click("Ẩn bài mẫu");
   await click("Soạn câu trả lời");
   await filterBy("English 1", "I built a small game.");
@@ -799,19 +828,35 @@ const renderer = require("react-test-renderer");
   await act(async () => root.root.findByProps({ className: "sp-question" }).props.onClick());
   await changeBand("7.0");
   await click("▶ Cả đoạn");
-  assert.equal(accentUsed, spokenText(cue.answers[2]) + "US");
+  assert.equal(accentUsed, spokenText(cue.answers[1]) + "US");
+  const passage = () => root.root.findByProps({ className: "sp-passage" });
+  assert.deepEqual(passage().findByProps({ className: "sp-english" }).children, [spokenText(cue.answers[1])]);
+  assert.equal(passage().findAllByType("p").length, 1);
+  await click("Dịch");
+  assert.deepEqual(passage().findByProps({ className: "sp-vietnamese" }).children,
+    [cue.answers[1].map((pair) => pair[1]).join(" ")]);
+  await click("IPA");
+  assert.equal(passage().findAllByProps({ className: "sp-ipa" }).length, 1);
+  await click("Nói nhại");
+  assert.equal(passage().findByType("mark").children[0], bank.pauses(cue.answers[1][0][0]));
+  await click("›");
+  await click("▶ Câu 2/");
+  assert.equal(accentUsed, cue.answers[1][1][0] + "US");
+  await click("Nghe mẫu");
+  await click("Dịch");
+  await click("IPA");
   await click("Sửa câu riêng");
-  assert.equal(root.root.findAllByType("textarea").length, cue.answers[2].length * 2);
+  assert.equal(root.root.findAllByType("textarea").length, cue.answers[1].length * 2);
   await click("Lưu riêng");
-  assert.equal(JSON.stringify(JSON.parse(profile)[cueId]), JSON.stringify(cue.answers[2]));
-  await act(async () => bank.importProfile({ answers: { [cueId]: cue.answers[2] } }));
-  assert.throws(() => bank.importProfile({ answers: { [cueId]: [...cue.answers[2], ...cue.answers[2]] } }));
+  assert.equal(JSON.stringify(JSON.parse(profile)[cueId]), JSON.stringify(cue.answers[1]));
+  await act(async () => bank.importProfile({ answers: { [cueId]: cue.answers[1] } }));
+  assert.throws(() => bank.importProfile({ answers: { [cueId]: [...cue.answers[1], ...cue.answers[1]] } }));
   await click("Cùng chủ đề · Part 3");
-  await click("Luyện 4 câu");
+  await click("Luyện " + bank.topicIds(3, cue.t.i).length + " câu");
   await changeBand("7.0");
   await click("▶ Cả đoạn");
   const discussion = bank.item(bank.topicIds(3, bank.item(cueId).t.i)[0]);
-  assert.equal(accentUsed, discussion.answers[2].map(([en]) => en).join(" ") + "US");
+  assert.equal(accentUsed, discussion.answers[1].map(([en]) => en).join(" ") + "US");
   await click("Đã luyện →");
   await click("Xuất tiến độ");
   const speakingBackup = run("parseToeicBackup(" + JSON.stringify(backup) + ")").speaking;

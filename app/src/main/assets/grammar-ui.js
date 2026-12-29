@@ -46,7 +46,7 @@ function grammarWords(sentence) {
   }
   return Array.from(found.values());
 }
-function GrammarLookup({ sentence }) {
+function GrammarLookup({ sentence, label = "Tra từ trong câu" }) {
   const [msg, setMsg] = useState("");
   const words = grammarWords(sentence);
   return !words.length
@@ -54,7 +54,7 @@ function GrammarLookup({ sentence }) {
     : gh(
         "details",
         { className: "gm-lookup" },
-        gh("summary", null, "Tra từ trong câu · " + words.length),
+        gh("summary", null, label + " · " + words.length),
         gh("small", null, "Nghĩa tham khảo theo thẻ gốc. Từ có thể mang nghĩa khác trong câu."),
         words.map((c) =>
           gh(

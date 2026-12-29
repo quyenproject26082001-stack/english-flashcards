@@ -1537,16 +1537,36 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
   function coach(text) {
     return coaches.find(([re]) => re.test(text)).slice(1);
   }
+  // Keep the direct answer to every question. Prefer supporting sentences
+  // that learners haven't already encountered elsewhere in the same topic.
+  const interview = topics.map((topic) => {
+    const rows = topic.lines.map((line) => {
+      const [base, expansion] = line.split("||");
+      const [en, vi, ...fields] = base.split("|");
+      const regular = pairsOf(fields);
+      return { prompt: [en, vi], regular, extra: pairsOf(expansion.split("|")) };
+    });
+    const used = new Set(rows.map((row) => row.regular[0][0]));
+    return rows.map(({ prompt, regular, extra }) => {
+      const unique = [...regular.slice(1), ...extra].filter(([en]) => !used.has(en));
+      const full = [regular[0], ...unique];
+      // Keep enough context for an intelligible example if the original
+      // supporting ideas are needed. These rows can be edited individually.
+      if (full.length < 2 || full.map(([en]) => en).join(" ").split(/\s+/).length < 12) {
+        for (const [en] of [...regular, ...extra]) used.add(en);
+        return { prompt, answers: [regular, [...regular, ...extra]] };
+      }
+      for (const [en] of unique) used.add(en);
+      const core = full.slice(0, Math.min(regular.length, full.length - 1));
+      return { prompt, answers: [core, full] };
+    });
+  });
   function item(id) {
     if (extra.has(id)) return extra.get(id);
     const [i, j] = id.slice(1).split("-").map(Number);
     const t = topics[i];
-    const [base, expansion] = t.lines[j].split("||");
-    const fields = base.split("|");
-    const prompt = fields.slice(0, 2);
-    const regular = pairsOf(fields.slice(2));
-    const full = [...regular, ...pairsOf(expansion.split("|"))];
-    const answers = [regular.slice(0, -1), regular, full];
+    const { prompt, answers } = interview[i][j];
+    const full = answers[1];
     return {
       id,
       t,
@@ -1587,14 +1607,8 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
 
   const ids = topics.flatMap((t) => t.lines.map((_, j) => "t" + t.i + "-" + j));
   const maxProfileLines = 12;
-  const bands = ["5.0", "5.5", "6.0", "6.5", "7.0", "7.5", "8.0+"];
+  const bands = ["6.5", "7.0", "7.5", "8.0+"];
   const selfChecks = [
-    [
-      "Trả lời đúng ý, không dừng quá lâu",
-      "Từ quen thuộc đủ để nói rõ ý",
-      "Nói trọn câu với thì phù hợp",
-      "Người nghe nhận ra các từ chính",
-    ],
     [
       "Nối các ý rõ ràng và có ví dụ",
       "Biết diễn đạt lại khi thiếu từ",
@@ -1615,9 +1629,6 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
     ],
   ];
   const goals = [
-    "Nói rõ ý chính bằng câu đơn. Thu lại và nghe xem người khác có nhận ra từ khóa không.",
-    "Thêm lý do bằng because hoặc so. Thử nối hai ý mà không dừng giữa cụm từ.",
-    "Phát triển ý bằng ví dụ cụ thể. Đổi cách nói nếu bạn chưa nhớ ra một từ.",
     "Thử một mệnh đề với when, although hoặc which. Nghe lại và sửa thì của động từ.",
     "Diễn đạt linh hoạt, dùng cụm từ đúng ngữ cảnh và kết hợp câu đơn với câu phức. Nhấn từ mang ý chính.",
     "Nói lại bằng cách diễn đạt khác, giữ mạch ý khi tự sửa và dùng ngữ điệu để làm rõ sự tương phản.",
@@ -1625,9 +1636,6 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
   ];
   // These are practice prompts, not predicted scores.
   const drills = [
-    ["I usually …", "Dùng trạng từ chỉ tần suất trước động từ chính."],
-    ["… because …", "Nối ý với lý do bằng một mệnh đề có chủ ngữ và động từ."],
-    ["For instance, …", "Nêu ví dụ cụ thể sau nhận xét chung."],
     ["…, which …", "Dùng mệnh đề quan hệ để bổ sung một chi tiết."],
     ["What I find … is …", "Đặt thông tin muốn nhấn mạnh sau is. Đọc lại và nhấn vào thông tin đó."],
     ["Although …, …", "Thừa nhận một ý rồi nêu điều tương phản, không thêm but vào cùng cấu trúc."],
@@ -1643,7 +1651,7 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
   const extra = new Map();
   const splitPair = (line) => line.split("|");
   // Suggested starting points by familiarity and abstraction, independent of the learner's goal.
-  const ranges = ["5.0–5.5", "6.0–6.5", "7.0–8.0+"];
+  const ranges = ["6.5", "7.0", "7.5–8.0+"];
   const familiar = new Set([0,1,2,3,4,5,7,10,11,20,21,22,23,28,30,31,32,35,36,37,40,43,47,49,50,55,60,61,62,63,64,65,66,68,69,70,71,72,75,79,81,90,91,92,95,96,100,110,114]);
   const abstract = new Set([9,17,18,19,24,25,27,34,45,52,53,54,58,80,82,88,89,94,98,103,105,106,108,109,112,113,115,116,117,119]);
   const difficulty = (i) => familiar.has(i) ? 0 : abstract.has(i) ? 2 : 1;
@@ -1659,7 +1667,7 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
         if (t.compact) {
           const prompt = part === 2 ? set.cue : row.prompt;
           const points = part === 2 ? set.points.map(splitPair) : [];
-          extra.set(id, { id, part, t, j, prompt, points, answers: part === 2 ? set.answers : row.answers, phrases: [] });
+          extra.set(id, { id, part, t, j, prompt, points, answers: part === 2 ? set.answers : row.answers, phrases: part === 2 ? set.phrases : [] });
           return;
         }
         let prompt,
@@ -1669,10 +1677,8 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
           prompt = set.cue;
           points = set.points.map(splitPair);
           const story = row.map(splitPair);
-          // Each length keeps the background and the resolution. Add the turning
-          // point, then a concrete outcome and a reflection in the long version.
+          // Both versions keep the turning point and resolution.
           answers = [
-            story.filter((_, i) => ![5, 8, 10].includes(i)),
             story.filter((_, i) => i !== 8 && i !== 10),
             story,
           ];
@@ -1680,12 +1686,22 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
           const fields = row.split("|");
           prompt = fields.slice(0, 2);
           const response = pairsOf(fields.slice(2));
-          answers = [response.slice(0, 3), [...response.slice(0, 3), response[4]], response];
+          answers = [[...response.slice(0, 3), response[4]], response];
         }
         const phrases = part === 2 ? set.phrases : discussionPhrases[t.i][j].map(splitPair);
         extra.set(id, { id, part, t, j, prompt, points, answers, phrases });
       });
     }
+  }
+  for (const block of speakingFollowupTopics.split("\n\n")) {
+    const [topic, ...lines] = block.split("\n");
+    const [prompt, answer, example, extension, ...phrases] = lines.map(splitPair);
+    const t = byPart[3].find((entry) => entry.i === Number(topic));
+    const j = t.ids.length;
+    const id = "p3-" + t.i + "-" + j;
+    t.ids.push(id);
+    extra.set(id, { id, t, j, part: 3, prompt, points: [], phrases,
+      answers: [[answer, example], [answer, example, extension]] });
   }
   function topicIds(part, index) {
     if (part === 1) return ids.slice(index * 10, index * 10 + 10);
@@ -1736,7 +1752,7 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
     }
     return {
       part: [1, 2, 3].includes(d?.part) ? d.part : 1,
-      band: bands.includes(d?.band) ? d.band : "7.0",
+      band: bands.includes(d?.band) ? d.band : Number(d?.band) > 0 && Number(d.band) < 6.5 ? bands[0] : "7.0",
       accent: d?.accent === "UK" ? "UK" : "US",
       stars: filter(d?.stars),
       last: valid.has(d?.last) ? d.last : null,
@@ -1800,13 +1816,21 @@ What would you change about your routine?|Bạn muốn thay đổi gì trong n�
       );
     });
   }
+  function discussionMock(topic) {
+    const candidates = topicIds(3, topic);
+    if (candidates.length <= 4) return candidates;
+    // Keep the opening question and rotate the subsequent discussion angles.
+    const skip = 1 + Math.floor(Math.random() * (candidates.length - 1));
+    return candidates.filter((_, index) => index !== skip);
+  }
   function fullMock(options = byPart[2]) {
     if (!options.length) return [];
     const topic = options[Math.floor(Math.random() * options.length)].i;
-    return [mock(topics.filter((t) => t.i !== topic)), topicIds(2, topic), topicIds(3, topic)];
+    return [mock(topics.filter((t) => t.i !== topic)), topicIds(2, topic), discussionMock(topic)];
   }
   return {
     fullMock,
+    discussionMock,
     topics,
     groups,
     item,
