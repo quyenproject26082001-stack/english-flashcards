@@ -1187,6 +1187,42 @@ const renderer = require("react-test-renderer");
   assert.equal(lookup().findByType("input").props.value, "");
   await act(async () => root.unmount());
   console.log("PASS core meanings: 1000 linked cards, 4000 clues, search, quiz, audio and isolated progress");
+  const cloudCommands = [];
+  let restoredCloud = null;
+  mock.driveCommand = (...args) => cloudCommands.push(args);
+  mock.saveRestored = (json) => { restoredCloud = JSON.parse(json); return true; };
+  const local = JSON.parse(saved);
+  await act(async () => {
+    root = renderer.create(React.createElement(run("DrivePanel"), {
+      progress: { current: local },
+      store: { current: { save: () => true } },
+    }));
+  });
+  assert.equal(cloudCommands.at(-1)[0], "status");
+  await click("Đăng nhập");
+  assert.equal(cloudCommands.at(-1)[0], "login");
+  await act(async () => window.onDriveState({ account: "test@example.com", waiting: true,
+    versions: [{ id: "snapshot", date: "2026-01-01T00:00:00Z" }] }));
+  assert.equal(cloudCommands.length, 2);
+  await click("Sao lưu ngay");
+  assert.deepEqual(cloudCommands.at(-1), ["upload", "snapshot"]);
+  await click("Khôi phục");
+  assert.deepEqual(cloudCommands.at(-1), ["restore", "snapshot"]);
+  await act(async () => window.onDriveRestore("{}"));
+  assert.equal(restoredCloud, null);
+  assert.equal(cloudCommands.at(-1)[0], "cancelRestore");
+  const cloudText = JSON.stringify({ format: "toeic-progress-backup", version: 1, progress: local });
+  window.confirm = () => false;
+  await act(async () => window.onDriveRestore(cloudText));
+  assert.equal(restoredCloud, null);
+  window.confirm = () => true;
+  await act(async () => window.onDriveRestore(cloudText));
+  assert.deepEqual(restoredCloud.res, local.res);
+  assert.deepEqual(restoredCloud.speaking, local.speaking);
+  await click("Đăng xuất");
+  assert.equal(cloudCommands.at(-1)[0], "logout");
+  await act(async () => root.unmount());
+  console.log("PASS Drive UI: login, explicit upload, restore validation, cancellation and logout");
   process.exit(0);
 })().catch((e) => {
   console.error(e);

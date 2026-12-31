@@ -36,6 +36,8 @@ class MainActivity : Activity() {
             if (!isDestroyed) cards.evaluateJavascript("window.onTake?.('" + status + "')", null)
         }
     }
+    private val flashcards = FlashcardBridge()
+    private lateinit var drive: DriveBackup
     private lateinit var cards: WebView
     private lateinit var progress: AtomicFile
     private val progressLock = Any()
@@ -50,6 +52,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         progress = AtomicFile(File(filesDir, "toeic-progress-v1.json"))
+        drive = DriveBackup(this, flashcards::load) { script ->
+            if (!isFinishing && !isDestroyed) cards.evaluateJavascript(script, null)
+        }
         pickerBusy.set(savedInstanceState?.getBoolean("pickerBusy") == true)
 
         val mainHandler = Handler(Looper.getMainLooper())
@@ -73,7 +78,7 @@ class MainActivity : Activity() {
             settings.allowContentAccess = false
             settings.blockNetworkLoads = true
             addJavascriptInterface(speaking, "SpeakingDevice")
-            addJavascriptInterface(FlashcardBridge(), "ToeicAndroid")
+            addJavascriptInterface(flashcards, "ToeicAndroid")
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -140,7 +145,17 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun save(json: String): Boolean = synchronized(progressLock) {
+        fun driveCommand(op: String, value: String) {
+            runOnUiThread { drive.command(op, value) }
+        }
+
+        @JavascriptInterface
+        fun save(json: String): Boolean = persist(json, false)
+
+        @JavascriptInterface
+        fun saveRestored(json: String): Boolean = persist(json, true)
+
+        private fun persist(json: String, restored: Boolean): Boolean = synchronized(progressLock) {
             val output = try {
                 progress.startWrite()
             } catch (_: IOException) {
@@ -149,6 +164,8 @@ class MainActivity : Activity() {
             try {
                 output.write(json.toByteArray(Charsets.UTF_8))
                 progress.finishWrite(output)
+                val hash = DriveBackup.digest(json)
+                runOnUiThread { if (restored) drive.didRestore(hash) else drive.saved(hash) }
                 true
             } catch (_: IOException) {
                 progress.failWrite(output)
@@ -248,6 +265,7 @@ class MainActivity : Activity() {
     @Deprecated("Android delivers document picker results through this callback.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (drive.result(requestCode, resultCode, data)) return
         if (requestCode != IMPORT_REQUEST && requestCode != EXPORT_REQUEST) return
         val uri = data?.data?.takeIf { resultCode == RESULT_OK && it.scheme == "content" }
         if (uri == null) {
@@ -335,6 +353,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         speaking.active = true
+        drive.resume()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -350,6 +369,7 @@ class MainActivity : Activity() {
         speaking.stop()
         cards.evaluateJavascript("window.dispatchEvent(new Event('toeic-flush'))", null)
         stopSpeaking()
+        drive.pause()
         super.onPause()
     }
 
@@ -359,6 +379,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        drive.close()
         synchronized(speechLock) {
             speech?.stop()
             speech?.shutdown()

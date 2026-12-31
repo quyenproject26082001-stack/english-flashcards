@@ -197,3 +197,11 @@
 @media (min-width: 420px) {
     .memory-ratings { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.gm.drive-panel{margin:0 0 12px;padding:10px 12px;border:1px solid #c7d2fe;border-radius:15px;background:#fff}
+.drive-panel .drive-bar,.drive-panel .drive-actions{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.drive-panel .drive-actions{flex-wrap:wrap;margin:10px 0}
+.drive-panel .drive-bar>div{min-width:0}
+.drive-panel .drive-bar button{flex-shrink:0}
+.drive-panel .drive-bar+.drive-bar{border-top:1px solid #e2e8f0;padding:6px 0}
+.gm.drive-panel small{margin:3px 0}

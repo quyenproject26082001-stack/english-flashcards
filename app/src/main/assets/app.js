@@ -359,6 +359,80 @@ function parseToeicBackup(text) {
     session: restoreStudySession(d.session),
   };
 }
+function DrivePanel({ progress, store }) {
+  const [state, setState] = useState({});
+  const [expanded, setExpanded] = useState(false);
+  const android = window.ToeicAndroid;
+  const send = (op, value = "") => android.driveCommand(op, value);
+  const date = (iso) => new Date(iso).toLocaleString("vi-VN");
+  const snapshots = state.versions || [];
+  useEffect(() => {
+    window.onDriveState = setState;
+    window.onDriveRestore = (text) => {
+      try {
+        const raw = JSON.parse(text);
+        if (raw?.format !== "toeic-progress-backup" || raw.version !== 1 ||
+            !raw.progress?.grammar || !raw.progress?.speaking || !raw.progress?.writing)
+          throw new Error("Bản sao lưu không đầy đủ.");
+        const restored = parseToeicBackup(text);
+        if (!window.confirm("Khôi phục " + Object.keys(restored.res).length +
+            " thẻ đã đánh giá cùng tiến độ Ngữ pháp, Speaking và Writing? Tiến độ trên máy sẽ được thay thế."))
+          return send("cancelRestore");
+        if (!android.saveRestored(JSON.stringify(restored))) throw new Error("Không lưu được vào máy.");
+        progress.current = restored;
+        window.location.reload();
+      } catch (error) {
+        send("cancelRestore");
+        window.alert("Không thể khôi phục. " + errText(error));
+      }
+    };
+    send("status");
+    return () => {
+      delete window.onDriveState;
+      delete window.onDriveRestore;
+    };
+  }, []);
+  const button = (label, click, primary = false) =>
+    h("button", { type: "button", disabled: !!state.busy, onClick: click,
+      className: primary ? "strong" : "" }, label);
+  const backup = async () => {
+    if (state.waiting && !window.confirm("Sao lưu tiến độ đang có trên máy lên " +
+        state.account + " và bật sao lưu tự động? Bài viết cá nhân cũng được lưu trên Drive.")) return;
+    try {
+      await store.current.save(progress.current);
+      send("upload", snapshots[0]?.id || "");
+    } catch (e) {
+      window.alert(errText(e));
+    }
+  };
+  const signed = !!state.account;
+  const label = state.waiting ? "Chọn bản sao lưu" : state.dirty ? "Đang chờ sao lưu" :
+    state.last ? "Đã lưu trên Drive · " + date(state.last) : "Google Drive";
+  return h("section", { className: "gm drive-panel" },
+    h("div", { className: "drive-bar" },
+      h("div", null, h("strong", null, state.account || "Sao lưu Google Drive"),
+        h("small", { role: "status" }, state.busy ? state.message :
+          signed ? label : "Đăng nhập để lưu tiến độ tự động")),
+      signed ? button(expanded ? "Thu gọn" : "Quản lý", () => setExpanded(!expanded)) :
+        button("Đăng nhập", () => { setExpanded(true); send("login"); }, true)),
+    !state.busy && !!state.message && h("small", { role: "status" }, state.message),
+    signed && (expanded || state.waiting) && h("div", null,
+      h("small", null, "Gồm từ vựng, lịch ôn, ngữ pháp, tiến độ nói và bài viết. Bản thu và hồ sơ nói riêng chỉ lưu trên máy."),
+      h("div", { className: "drive-actions" },
+        button("Sao lưu ngay", backup, true),
+        button("Kiểm tra Drive", () => send("list"))),
+      snapshots.map((file, i) => h("div", { key: file.id, className: "drive-bar" },
+        h("small", null, (i === 0 ? "Mới nhất · " : "") + date(file.date)),
+        button("Khôi phục", () => send("restore", file.id)))),
+      button("Đăng xuất", () => {
+        if (window.confirm("Dừng sao lưu tự động? Tiến độ sẽ vẫn còn trên máy và trên Drive.")) {
+          send("logout");
+          setExpanded(false);
+        }
+      })),
+  );
+}
+
 function ToeicFlashcards() {
   const [page, setPage] = useState("words");
   const [lessonId, setLesson] = useState("A1-01");
@@ -830,10 +904,13 @@ function ToeicFlashcards() {
   const status = card && res[card.id];
   const pct = deck.length ? Math.round((Math.min(idx, deck.length) / deck.length) * 100) : 0;
   const btn = "rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors";
+  const drivePanel = loaded && window.ToeicAndroid?.driveCommand &&
+    h(DrivePanel, { progress: latest, store: storeRef });
   if (loaded && page === "speaking") {
     return h("div", { className: "min-h-screen bg-slate-100 p-4 flex justify-center" },
       h("div", { className: "w-full max-w-md" },
         saveMsg && h("small", { role: "status" }, saveMsg),
+        h("div", { hidden: true }, drivePanel),
         h(SpeakingView, { now: reviewNow, state: speaking, update: setSpeaking, openLesson,
           importProgress, exportProgress, leave: () => goPage(previousPage.current) }),
       ),
@@ -880,6 +957,7 @@ function ToeicFlashcards() {
           "Nh\u1EADp ti\u1EBFn \u0111\u1ED9",
         ),
       ),
+      drivePanel,
       loaded && h(EnglishNav, { page, go: goPage }),
       loaded && page === "writing" && h(WritingView, { state: writing, update: setWriting }),
       loaded &&
