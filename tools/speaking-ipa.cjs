@@ -25,10 +25,10 @@ add(
 add(
   "gives offers seems keeps sounds needs comes looks remembers feels plays breaks thinks wants does goes tries studies learning losing aiming needing expressing recognising listening finding working travelling preparing competing enjoying enjoyed depending speaking pronounced learning learned preparing",
 );
-for (const [en] of model.developerWork.flat(2)) add(en);
+for (const [en] of model.developerWork.flat()) add(en);
 for (const id of model.valid) {
   const q = model.item(id);
-  for (const [en] of [q.prompt, ...q.answers.flat(), ...q.phrases, ...(q.points || [])]) add(en);
+  for (const [en] of [q.prompt, ...q.sample, ...q.phrases, ...(q.points || [])]) add(en);
 }
 (async () => {
   const { phonemize } = await import(pathToFileURL(path.join(base, "phon/package/dist/phonemizer.js")));
